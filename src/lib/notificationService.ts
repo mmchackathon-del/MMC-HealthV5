@@ -169,6 +169,51 @@ export async function markAllNotificationsRead(userId: string): Promise<ServiceR
   return handleError(rpcRes.error, 0);
 }
 
+export async function markCallSessionNotificationsRead(params: {
+  callSessionId: string;
+  currentUserId: string;
+  eventPrefix?: 'incoming_' | 'all';
+}): Promise<ServiceResult<number>> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, code: 'not_configured', error: NOT_CONFIGURED_MSG, data: 0 };
+  }
+  if (!params.callSessionId || !params.currentUserId) {
+    return { ok: false, code: 'validation', error: 'Call session ID is required.', data: 0 };
+  }
+
+  const eventPrefix: 'incoming_' | 'all' =
+    params.eventPrefix === 'all' ? 'all' : 'incoming_';
+
+  const rpcRes = await supabase.rpc('mark_call_notifications_read', {
+    p_call_session_id: params.callSessionId,
+    p_event_prefix: eventPrefix,
+  });
+
+  if (!rpcRes.error) {
+    return { ok: true, data: typeof rpcRes.data === 'number' ? rpcRes.data : 0 };
+  }
+
+  if (isSchemaPendingError(rpcRes.error)) {
+    let query = supabase
+      .from('user_notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('user_id', params.currentUserId)
+      .is('read_at', null)
+      .eq('related_call_session_id', params.callSessionId)
+      .eq('category', 'call');
+
+    if (eventPrefix === 'incoming_') {
+      query = query.like('event_type', 'incoming_%');
+    }
+
+    const { data, error } = await query.select('id');
+    if (error) return handleError(error, 0);
+    return { ok: true, data: Array.isArray(data) ? data.length : 0 };
+  }
+
+  return handleError(rpcRes.error, 0);
+}
+
 let notificationChannelSeq = 0;
 
 export function subscribeToUserNotifications(

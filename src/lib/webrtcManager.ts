@@ -75,6 +75,10 @@ export class CareConnectWebRtcManager {
         if (!this.remoteStream.getTracks().some((t) => t.id === track.id)) {
           this.remoteStream.addTrack(track);
           added = true;
+          track.addEventListener('ended', () => {
+            if (this.disposed || !this.remoteStream) return;
+            this.callbacks.onRemoteStream(new MediaStream(this.remoteStream.getTracks()));
+          });
         }
       }
       if (added || this.remoteStream.getTracks().length > 0) {
@@ -357,9 +361,16 @@ export class CareConnectWebRtcManager {
     if (this.callType !== 'video' || !this.pc || !this.localStream) return false;
     const nextFacing = this.facingMode === 'user' ? 'environment' : 'user';
     try {
-      const nextStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { exact: nextFacing } },
-      });
+      let nextStream: MediaStream;
+      try {
+        nextStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { exact: nextFacing } },
+        });
+      } catch {
+        nextStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: nextFacing },
+        });
+      }
       const newTrack = nextStream.getVideoTracks()[0];
       if (!newTrack) return false;
       const sender = this.pc.getSenders().find((s) => s.track?.kind === 'video');

@@ -44,7 +44,7 @@ export function MessagesPage() {
   const { user, configured } = useAuth();
   const { startCall, callBusy } = useCall();
   const { onlineUserIds, isUserOnline } = usePresence();
-  const { markConversationNotificationsRead } = useNotifications();
+  const { markConversationNotificationsRead, setActiveVisibleConversation } = useNotifications();
   const userId = user?.id ?? null;
 
   const [sidebarTab, setSidebarTab] = useState<'chats' | 'history'>('chats');
@@ -84,6 +84,9 @@ export function MessagesPage() {
   const isNearBottomRef = useRef<boolean>(true);
   const forceScrollRef = useRef<boolean>(true);
   const prevMsgCountRef = useRef<number>(0);
+  const sidebarReqSeqRef = useRef<number>(0);
+  const authorizedConvIdsRef = useRef<Set<string>>(new Set());
+  const loadSidebarRef = useRef<() => Promise<void>>(async () => {});
 
   // Sync selectedConvId whenever ?c= changes (e.g., clicking a notification while already on /messages)
   useEffect(() => {
@@ -159,7 +162,7 @@ export function MessagesPage() {
   );
 
   const syncConversationReadState = useCallback(
-    (convId: string) => {
+    (convId: string, convRecord?: ConversationRecord | null) => {
       if (!userId || !convId) return;
       const visible =
         typeof document === 'undefined' ? 'visible' : document.visibilityState;
@@ -172,38 +175,120 @@ export function MessagesPage() {
       ) {
         return;
       }
-      const matchedConv = conversationsRef.current.find((c) => c.id === convId) ?? null;
+      const matchedConv =
+        convRecord ?? conversationsRef.current.find((c) => c.id === convId) ?? null;
+      const isMemberConfirmed =
+        Boolean(matchedConv) || authorizedConvIdsRef.current.has(convId);
+      if (!isMemberConfirmed) {
+        return;
+      }
       const apptId = matchedConv?.appointment_id ?? null;
       setConversations((prev) =>
-        prev.map((c) => (c.id === convId && (c.unread_count ?? 0) !== 0 ? { ...c, unread_count: 0 } : c))
+        prev.map((c) =>
+          c.id === convId && (c.unread_count ?? 0) !== 0 ? { ...c, unread_count: 0 } : c
+        )
       );
-      markConversationNotificationsRead(convId, apptId);
-      void markConversationRead(convId, userId, apptId);
+      const syncPromise = markConversationRead(convId, userId, apptId);
+      markConversationNotificationsRead(convId, apptId, syncPromise);
+      void syncPromise.then((res) => {
+        if (!res.ok) {
+          void loadSidebarRef.current();
+        }
+      });
     },
     [userId, markConversationNotificationsRead]
   );
 
   const loadSidebar = useCallback(async () => {
     if (!userId || !configured) return;
+    const reqSeq = ++sidebarReqSeqRef.current;
     setLoading(true);
     const [convRes, histRes] = await Promise.all([
       fetchConversations(userId),
       fetchCallHistory(userId),
     ]);
+    if (sidebarReqSeqRef.current !== reqSeq) return;
     if (convRes.code === 'schema_pending' || histRes.code === 'schema_pending') {
       setSchemaPending(true);
+      authorizedConvIdsRef.current.clear();
       setConversations([]);
       setCallHistory([]);
     } else {
       setSchemaPending(false);
-      if (convRes.ok && convRes.data) setConversations(convRes.data);
+      if (convRes.ok && convRes.data) {
+        authorizedConvIdsRef.current = new Set(convRes.data.map((c) => c.id));
+        const activeConvId = selectedConvIdRef.current;
+        const visible =
+          typeof document === 'undefined' ? 'visible' : document.visibilityState;
+        const isActiveVisible =
+          Boolean(activeConvId) &&
+          visible === 'visible' &&
+          authorizedConvIdsRef.current.has(activeConvId!);
+
+        const sanitizedConvs = isActiveVisible
+          ? convRes.data.map((c) =>
+              c.id === activeConvId && (c.unread_count ?? 0) !== 0
+                ? { ...c, unread_count: 0 }
+                : c
+            )
+          : convRes.data;
+        conversationsRef.current = sanitizedConvs;
+        setConversations(sanitizedConvs);
+
+        if (isActiveVisible && activeConvId) {
+          const confirmedConv =
+            sanitizedConvs.find((c) => c.id === activeConvId) ?? null;
+          syncConversationReadState(activeConvId, confirmedConv);
+        }
+      }
       if (histRes.ok && histRes.data) setCallHistory(histRes.data);
     }
     setLoading(false);
-  }, [userId, configured]);
+  }, [userId, configured, syncConversationReadState]);
 
   useEffect(() => {
-    if (!userId || !configured) return;
+    loadSidebarRef.current = loadSidebar;
+  }, [loadSidebar]);
+
+  // Register/unregister the actively visible, membership-confirmed thread with NotificationContext
+  // so incoming message & call notifications for this open thread never flicker unread badges.
+  useEffect(() => {
+    const updateActiveVisibleThread = () => {
+      const isTabVisible =
+        typeof document === 'undefined' || document.visibilityState === 'visible';
+      if (
+        userId &&
+        configured &&
+        selectedConv &&
+        selectedConv.id === selectedConvId &&
+        isTabVisible
+      ) {
+        setActiveVisibleConversation(selectedConv.id, selectedConv.appointment_id ?? null);
+      } else {
+        setActiveVisibleConversation(null);
+      }
+    };
+
+    updateActiveVisibleThread();
+    document.addEventListener('visibilitychange', updateActiveVisibleThread);
+    return () => {
+      document.removeEventListener('visibilitychange', updateActiveVisibleThread);
+      setActiveVisibleConversation(null);
+    };
+  }, [userId, configured, selectedConv, selectedConvId, setActiveVisibleConversation]);
+
+  // Trigger read sync as soon as an authorized conversation becomes selected & visible
+  useEffect(() => {
+    if (selectedConv && selectedConv.id === selectedConvId) {
+      syncConversationReadState(selectedConv.id, selectedConv);
+    }
+  }, [selectedConv, selectedConvId, syncConversationReadState]);
+
+  useEffect(() => {
+    if (!userId || !configured) {
+      authorizedConvIdsRef.current.clear();
+      return;
+    }
     void loadSidebar();
 
     removeRealtimeChannel(userConvsChanRef.current);
@@ -254,6 +339,9 @@ export function MessagesPage() {
               : c
           );
         });
+        if (isOpenAndVisible) {
+          syncConversationReadState(msg.conversation_id);
+        }
       },
     });
 
@@ -261,7 +349,7 @@ export function MessagesPage() {
       removeRealtimeChannel(userConvsChanRef.current);
       userConvsChanRef.current = null;
     };
-  }, [userId, configured, loadSidebar]);
+  }, [userId, configured, loadSidebar, syncConversationReadState]);
 
   const stopTypingNow = useCallback(() => {
     if (typingTimeoutRef.current !== null && typeof window !== 'undefined') {

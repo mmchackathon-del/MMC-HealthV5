@@ -15,6 +15,7 @@ import {
   fetchNotifications,
   fetchUnreadNotificationCount,
   markAllNotificationsRead as markAllNotificationsReadService,
+  markCallSessionNotificationsRead,
   markNotificationReadById,
   removeNotificationChannel,
   subscribeToUserNotifications,
@@ -23,7 +24,10 @@ import { resolveConversationIdByAppointment } from '../lib/chatService';
 import type { UserNotificationRecord } from '../types/database';
 import {
   countUnreadNotifications,
+  doesNotificationMatchCallSession,
+  doesNotificationMatchConversation,
   isConversationNotification,
+  markCallSessionNotificationsReadInList,
   markConversationNotificationsReadInList,
   mergeNotificationsIdempotently,
   resolveNotificationRoute,
@@ -46,7 +50,19 @@ interface NotificationContextValue {
   loadMore: () => Promise<void>;
   markRead: (id: string) => Promise<void>;
   markAllRead: () => Promise<void>;
-  markConversationNotificationsRead: (conversationId: string, appointmentId?: string | null) => void;
+  setActiveVisibleConversation: (
+    conversationId: string | null,
+    appointmentId?: string | null
+  ) => void;
+  markConversationNotificationsRead: (
+    conversationId: string,
+    appointmentId?: string | null,
+    syncPromise?: Promise<{ ok: boolean; markedNotificationCount: number }>
+  ) => void;
+  markCallNotificationsRead: (
+    callSessionId: string,
+    eventPrefix?: 'incoming_' | 'all'
+  ) => Promise<void>;
   openNotification: (notification: UserNotificationRecord) => Promise<void>;
   dismissPopup: (id: string) => void;
 }
@@ -78,6 +94,14 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const currentPathRef = useRef<string>(currentPath);
   const currentSearchRef = useRef<string>(currentSearch);
   const hasCallOverlayRef = useRef<boolean>(false);
+  const activeCallSessionRef = useRef<{ id: string; status: string } | null>(null);
+  const activeVisibleConvRef = useRef<{
+    conversationId: string;
+    appointmentId: string | null;
+  } | null>(null);
+  const refreshSeqRef = useRef<number>(0);
+  const optimisticallyReadAtRef = useRef<Map<string, string>>(new Map());
+  const autoClearedIncomingCallIdsRef = useRef<Set<string>>(new Set());
   const userIdRef = useRef<string | null>(userId);
   const accessTokenRef = useRef<string | null>(session?.access_token ?? null);
 
@@ -92,6 +116,9 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     hasCallOverlayRef.current = Boolean(activeSession || incomingSession);
+    activeCallSessionRef.current = activeSession
+      ? { id: activeSession.id, status: activeSession.status }
+      : null;
   }, [activeSession, incomingSession]);
 
   useEffect(() => {
@@ -149,9 +176,24 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     dismissPopupRef.current = dismissPopup;
   }, [enqueuePopup, dismissPopup]);
 
+  const setActiveVisibleConversation = useCallback(
+    (conversationId: string | null, appointmentId?: string | null) => {
+      if (!conversationId) {
+        activeVisibleConvRef.current = null;
+        return;
+      }
+      activeVisibleConvRef.current = {
+        conversationId,
+        appointmentId: appointmentId ?? null,
+      };
+    },
+    []
+  );
+
   const refresh = useCallback(async () => {
     const activeUid = userIdRef.current;
     if (!activeUid || !configured) {
+      refreshSeqRef.current += 1;
       setNotifications([]);
       setServerUnreadCount(0);
       setHasMore(false);
@@ -159,20 +201,31 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       setSchemaPending(false);
       return;
     }
+    const seq = ++refreshSeqRef.current;
     setLoading(true);
     const [listRes, countRes] = await Promise.all([
       fetchNotifications({ limit: PAGE_SIZE, offset: 0 }),
       fetchUnreadNotificationCount(activeUid),
     ]);
-    // Ignore stale responses if the user signed out or switched accounts mid-flight
-    if (userIdRef.current !== activeUid) return;
+    // Ignore stale responses if the user signed out, switched accounts, or a newer refresh started
+    if (userIdRef.current !== activeUid || refreshSeqRef.current !== seq) return;
     setLoading(false);
 
+    let pendingOptimisticCount = 0;
     if (listRes.ok && listRes.data) {
-      const items = listRes.data;
-      for (const item of items) {
+      const items = listRes.data.map((item) => {
         knownIdsRef.current.add(item.id);
-      }
+        if (item.read_at) {
+          optimisticallyReadAtRef.current.delete(item.id);
+          return item;
+        }
+        const optimisticReadAt = optimisticallyReadAtRef.current.get(item.id);
+        if (optimisticReadAt) {
+          pendingOptimisticCount += 1;
+          return { ...item, read_at: optimisticReadAt };
+        }
+        return item;
+      });
       const merged = mergeNotificationsIdempotently(notificationsRef.current, items);
       notificationsRef.current = merged;
       setNotifications(merged);
@@ -187,7 +240,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     }
 
     if (countRes.ok && typeof countRes.data === 'number') {
-      setServerUnreadCount(countRes.data);
+      setServerUnreadCount(Math.max(0, countRes.data - pendingOptimisticCount));
     }
   }, [configured]);
 
@@ -207,10 +260,15 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     if (userIdRef.current !== activeUid) return;
     setLoading(false);
     if (res.ok && res.data) {
-      const items = res.data;
-      for (const item of items) {
+      const items = res.data.map((item) => {
         knownIdsRef.current.add(item.id);
-      }
+        if (item.read_at) {
+          optimisticallyReadAtRef.current.delete(item.id);
+          return item;
+        }
+        const optimisticReadAt = optimisticallyReadAtRef.current.get(item.id);
+        return optimisticReadAt ? { ...item, read_at: optimisticReadAt } : item;
+      });
       const merged = mergeNotificationsIdempotently(notificationsRef.current, items);
       notificationsRef.current = merged;
       setNotifications(merged);
@@ -225,6 +283,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const wasUnread = Boolean(target && !target.read_at);
       const nowIso = new Date().toISOString();
 
+      optimisticallyReadAtRef.current.set(id, nowIso);
       const next = notificationsRef.current.map((n) =>
         n.id === id && !n.read_at ? { ...n, read_at: nowIso } : n
       );
@@ -234,7 +293,12 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         setServerUnreadCount((c) => Math.max(0, c - 1));
       }
       dismissPopup(id);
-      await markNotificationReadById(id);
+
+      const res = await markNotificationReadById(id);
+      if (!res.ok && res.code !== 'not_configured') {
+        optimisticallyReadAtRef.current.delete(id);
+        void refreshRef.current();
+      }
     },
     [dismissPopup]
   );
@@ -243,17 +307,34 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     const activeUid = userIdRef.current;
     if (!activeUid) return;
     const nowIso = new Date().toISOString();
-    const next = notificationsRef.current.map((n) => (n.read_at ? n : { ...n, read_at: nowIso }));
+    const markedIds: string[] = [];
+    const next = notificationsRef.current.map((n) => {
+      if (n.read_at) return n;
+      markedIds.push(n.id);
+      optimisticallyReadAtRef.current.set(n.id, nowIso);
+      return { ...n, read_at: nowIso };
+    });
     notificationsRef.current = next;
     setNotifications(next);
     setServerUnreadCount(0);
     setPopups([]);
     clearPopupTimers();
-    await markAllNotificationsReadService(activeUid);
+
+    const res = await markAllNotificationsReadService(activeUid);
+    if (!res.ok && res.code !== 'not_configured') {
+      for (const id of markedIds) {
+        optimisticallyReadAtRef.current.delete(id);
+      }
+      void refreshRef.current();
+    }
   }, [clearPopupTimers]);
 
   const markConversationNotificationsRead = useCallback(
-    (conversationId: string, appointmentId?: string | null) => {
+    (
+      conversationId: string,
+      appointmentId?: string | null,
+      syncPromise?: Promise<{ ok: boolean; markedNotificationCount: number }>
+    ) => {
       if (!userIdRef.current || !conversationId) return;
       const nowIso = new Date().toISOString();
       const { next, markedIds } = markConversationNotificationsReadInList(
@@ -262,6 +343,9 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         nowIso,
         appointmentId
       );
+      for (const id of markedIds) {
+        optimisticallyReadAtRef.current.set(id, nowIso);
+      }
       if (markedIds.length > 0) {
         notificationsRef.current = next;
         setNotifications(next);
@@ -269,6 +353,67 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         for (const id of markedIds) {
           dismissPopup(id);
         }
+      }
+      // Also dismiss any active popup belonging to this conversation even if not in list
+      setPopups((prev) =>
+        prev.filter((p) => !doesNotificationMatchConversation(p, conversationId, appointmentId))
+      );
+
+      if (syncPromise) {
+        void syncPromise.then((res) => {
+          if (!res.ok) {
+            for (const id of markedIds) {
+              optimisticallyReadAtRef.current.delete(id);
+            }
+            void refreshRef.current();
+            return;
+          }
+          if (res.markedNotificationCount > markedIds.length) {
+            void refreshRef.current();
+          }
+        });
+      }
+    },
+    [dismissPopup]
+  );
+
+  const markCallNotificationsRead = useCallback(
+    async (callSessionId: string, eventPrefix: 'incoming_' | 'all' = 'incoming_') => {
+      const activeUid = userIdRef.current;
+      if (!activeUid || !callSessionId) return;
+      const nowIso = new Date().toISOString();
+      const { next, markedIds } = markCallSessionNotificationsReadInList(
+        notificationsRef.current,
+        callSessionId,
+        nowIso,
+        eventPrefix
+      );
+      for (const id of markedIds) {
+        optimisticallyReadAtRef.current.set(id, nowIso);
+      }
+      if (markedIds.length > 0) {
+        notificationsRef.current = next;
+        setNotifications(next);
+        setServerUnreadCount((c) => Math.max(0, c - markedIds.length));
+        for (const id of markedIds) {
+          dismissPopup(id);
+        }
+      }
+
+      const res = await markCallSessionNotificationsRead({
+        callSessionId,
+        currentUserId: activeUid,
+        eventPrefix,
+      });
+      if (!res.ok && res.code !== 'not_configured') {
+        for (const id of markedIds) {
+          optimisticallyReadAtRef.current.delete(id);
+        }
+        void refreshRef.current();
+        return;
+      }
+      if (res.ok && (res.data ?? 0) > markedIds.length) {
+        void refreshRef.current();
       }
     },
     [dismissPopup]
@@ -326,9 +471,13 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     retryAttemptRef.current = 0;
 
     if (!userId || !configured) {
+      refreshSeqRef.current += 1;
       clearPopupTimers();
       seenPopupIdsRef.current.clear();
       knownIdsRef.current.clear();
+      optimisticallyReadAtRef.current.clear();
+      autoClearedIncomingCallIdsRef.current.clear();
+      activeVisibleConvRef.current = null;
       notificationsRef.current = [];
       setPopups([]);
       setNotifications([]);
@@ -341,6 +490,8 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
     seenPopupIdsRef.current.clear();
     knownIdsRef.current.clear();
+    optimisticallyReadAtRef.current.clear();
+    autoClearedIncomingCallIdsRef.current.clear();
     notificationsRef.current = [];
     void refreshRef.current();
 
@@ -360,18 +511,39 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
             if (disposed || userIdRef.current !== userId) return;
             const isTabVisible =
               typeof document === 'undefined' || document.visibilityState === 'visible';
-            const activeConvId =
-              currentPathRef.current === '/messages' && currentSearchRef.current
-                ? new URLSearchParams(currentSearchRef.current).get('c')
-                : null;
-            const isViewingThisMessageThread =
+            const activeConv = activeVisibleConvRef.current;
+            const isViewingMatchingConversation =
               isTabVisible &&
-              incoming.category === 'message' &&
-              Boolean(activeConvId && incoming.related_conversation_id === activeConvId);
-            const normalizedIncoming =
-              isViewingThisMessageThread && !incoming.read_at
-                ? { ...incoming, read_at: new Date().toISOString() }
-                : incoming;
+              Boolean(activeConv) &&
+              doesNotificationMatchConversation(
+                incoming,
+                activeConv!.conversationId,
+                activeConv!.appointmentId
+              );
+            const currentCall = activeCallSessionRef.current;
+            const isIncomingCallAlreadyAnswered =
+              Boolean(currentCall) &&
+              (currentCall!.status === 'accepted' || currentCall!.status === 'connected') &&
+              doesNotificationMatchCallSession(incoming, currentCall!.id, 'incoming_');
+
+            const shouldAutoMarkRead =
+              !incoming.read_at &&
+              (isViewingMatchingConversation || isIncomingCallAlreadyAnswered);
+
+            const nowIso = new Date().toISOString();
+            const normalizedIncoming = shouldAutoMarkRead
+              ? { ...incoming, read_at: nowIso }
+              : incoming;
+
+            if (shouldAutoMarkRead) {
+              optimisticallyReadAtRef.current.set(normalizedIncoming.id, nowIso);
+              void markNotificationReadById(normalizedIncoming.id).then((res) => {
+                if (!res.ok && res.code !== 'not_configured') {
+                  optimisticallyReadAtRef.current.delete(normalizedIncoming.id);
+                  void refreshRef.current();
+                }
+              });
+            }
 
             const alreadyExists =
               knownIdsRef.current.has(normalizedIncoming.id) ||
@@ -389,26 +561,39 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           },
           onUpdate: (updated) => {
             if (disposed || userIdRef.current !== userId) return;
-            const prevItem = notificationsRef.current.find((n) => n.id === updated.id);
-            knownIdsRef.current.add(updated.id);
-            const merged = mergeNotificationsIdempotently(notificationsRef.current, [updated]);
+            const optimisticReadAt = optimisticallyReadAtRef.current.get(updated.id);
+            const normalizedUpdated =
+              !updated.read_at && optimisticReadAt
+                ? { ...updated, read_at: optimisticReadAt }
+                : updated;
+            if (updated.read_at) {
+              optimisticallyReadAtRef.current.delete(updated.id);
+            }
+
+            const prevItem = notificationsRef.current.find((n) => n.id === normalizedUpdated.id);
+            knownIdsRef.current.add(normalizedUpdated.id);
+            const merged = mergeNotificationsIdempotently(notificationsRef.current, [
+              normalizedUpdated,
+            ]);
             notificationsRef.current = merged;
             setNotifications(merged);
-            if (prevItem && !prevItem.read_at && updated.read_at) {
+            if (prevItem && !prevItem.read_at && normalizedUpdated.read_at) {
               setServerUnreadCount((c) => Math.max(0, c - 1));
-            } else if (prevItem && prevItem.read_at && !updated.read_at) {
+            } else if (prevItem && prevItem.read_at && !normalizedUpdated.read_at) {
               setServerUnreadCount((c) => c + 1);
             }
-            if (updated.read_at) {
-              dismissPopupRef.current(updated.id);
+            if (normalizedUpdated.read_at) {
+              dismissPopupRef.current(normalizedUpdated.id);
             } else {
               // Reflect asynchronously hydrated sender_name inside an already visible popup
               setPopups((prev) =>
                 prev.map((p) => {
-                  if (p.id !== updated.id) return p;
-                  const next = { ...p, ...updated };
-                  if (!updated.sender_name && p.sender_name) next.sender_name = p.sender_name;
-                  if (!updated.sender_avatar_url && p.sender_avatar_url) {
+                  if (p.id !== normalizedUpdated.id) return p;
+                  const next = { ...p, ...normalizedUpdated };
+                  if (!normalizedUpdated.sender_name && p.sender_name) {
+                    next.sender_name = p.sender_name;
+                  }
+                  if (!normalizedUpdated.sender_avatar_url && p.sender_avatar_url) {
                     next.sender_avatar_url = p.sender_avatar_url;
                   }
                   return next;
@@ -469,13 +654,31 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     };
   }, [userId, configured, clearPopupTimers]);
 
-  // Clear visible pop-ups immediately if an incoming/active call starts
+  // Clear visible pop-ups immediately if an incoming/active call starts, and when the user
+  // answers a call, immediately mark that session's incoming ring notification as read.
   useEffect(() => {
     if (activeSession || incomingSession) {
       setPopups([]);
       clearPopupTimers();
     }
-  }, [activeSession, incomingSession, clearPopupTimers]);
+    if (
+      userId &&
+      configured &&
+      activeSession &&
+      (activeSession.status === 'accepted' || activeSession.status === 'connected') &&
+      !autoClearedIncomingCallIdsRef.current.has(activeSession.id)
+    ) {
+      autoClearedIncomingCallIdsRef.current.add(activeSession.id);
+      void markCallNotificationsRead(activeSession.id, 'incoming_');
+    }
+  }, [
+    userId,
+    configured,
+    activeSession,
+    incomingSession,
+    clearPopupTimers,
+    markCallNotificationsRead,
+  ]);
 
   const localUnread = useMemo(() => countUnreadNotifications(notifications), [notifications]);
   const unreadCount = Math.max(serverUnreadCount, localUnread);
@@ -493,7 +696,9 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       loadMore,
       markRead,
       markAllRead,
+      setActiveVisibleConversation,
       markConversationNotificationsRead,
+      markCallNotificationsRead,
       openNotification,
       dismissPopup,
     }),
@@ -509,7 +714,9 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       loadMore,
       markRead,
       markAllRead,
+      setActiveVisibleConversation,
       markConversationNotificationsRead,
+      markCallNotificationsRead,
       openNotification,
       dismissPopup,
     ]

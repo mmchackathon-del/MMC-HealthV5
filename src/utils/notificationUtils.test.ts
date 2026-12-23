@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   countUnreadNotifications,
+  doesNotificationMatchCallSession,
   doesNotificationMatchConversation,
   filterNotificationsByTab,
   formatRelativeNotificationTime,
   getCallNotificationType,
+  markCallSessionNotificationsReadInList,
   markConversationNotificationsReadInList,
   mergeNotificationsIdempotently,
   resolveNotificationRoute,
@@ -440,5 +442,94 @@ test('getCallNotificationType accurately distinguishes video, audio, and non-cal
     'audio'
   );
   assert.equal(getCallNotificationType(makeNotice({ category: 'message' })), null);
+});
+
+test('shouldShowNotificationPopup suppresses missed/terminal call popups when viewing that exact conversation', () => {
+  const seen = new Set<string>();
+  const missedCallNotice = makeNotice({
+    id: 'call-missed-1',
+    category: 'call',
+    event_type: 'call_missed_video',
+    related_conversation_id: 'conv-1',
+    related_call_session_id: 'session-1',
+    related_route: '/messages?c=conv-1',
+  });
+
+  assert.equal(
+    shouldShowNotificationPopup({
+      notification: missedCallNotice,
+      currentUserId: 'user-a',
+      currentPath: '/messages',
+      currentSearch: '?c=conv-1',
+      hasActiveCallOverlay: false,
+      seenIds: seen,
+    }),
+    false
+  );
+
+  assert.equal(
+    shouldShowNotificationPopup({
+      notification: missedCallNotice,
+      currentUserId: 'user-a',
+      currentPath: '/messages',
+      currentSearch: '?c=conv-2',
+      hasActiveCallOverlay: false,
+      seenIds: seen,
+    }),
+    true
+  );
+});
+
+test('doesNotificationMatchCallSession and markCallSessionNotificationsReadInList distinguish incoming alerts from missed calls and other sessions', () => {
+  const incoming1 = makeNotice({
+    id: 'in-1',
+    category: 'call',
+    event_type: 'incoming_video_call',
+    related_call_session_id: 'call-1',
+    dedupe_key: 'call-start:call-1',
+    read_at: null,
+  });
+  const missed1 = makeNotice({
+    id: 'missed-1',
+    category: 'call',
+    event_type: 'call_missed_video',
+    related_call_session_id: 'call-1',
+    dedupe_key: 'call-terminal:call-1:user-a',
+    read_at: null,
+  });
+  const incoming2 = makeNotice({
+    id: 'in-2',
+    category: 'call',
+    event_type: 'incoming_audio_call',
+    related_call_session_id: 'call-2',
+    dedupe_key: 'call-start:call-2',
+    read_at: null,
+  });
+
+  assert.equal(doesNotificationMatchCallSession(incoming1, 'call-1', 'incoming_'), true);
+  assert.equal(doesNotificationMatchCallSession(missed1, 'call-1', 'incoming_'), false);
+  assert.equal(doesNotificationMatchCallSession(missed1, 'call-1', 'all'), true);
+
+  const readAt = '2026-12-23T08:45:00Z';
+  const incomingOnly = markCallSessionNotificationsReadInList(
+    [incoming1, missed1, incoming2],
+    'call-1',
+    readAt,
+    'incoming_'
+  );
+  assert.deepEqual(incomingOnly.markedIds, ['in-1']);
+  assert.equal(incomingOnly.next.find((n) => n.id === 'in-1')?.read_at, readAt);
+  assert.equal(incomingOnly.next.find((n) => n.id === 'missed-1')?.read_at, null);
+  assert.equal(incomingOnly.next.find((n) => n.id === 'in-2')?.read_at, null);
+
+  const markAllForSession = markCallSessionNotificationsReadInList(
+    incomingOnly.next,
+    'call-1',
+    readAt,
+    'all'
+  );
+  assert.deepEqual(markAllForSession.markedIds, ['missed-1']);
+  assert.equal(markAllForSession.next.find((n) => n.id === 'missed-1')?.read_at, readAt);
+  assert.equal(markAllForSession.next.find((n) => n.id === 'in-2')?.read_at, null);
 });
 

@@ -184,12 +184,17 @@ export function shouldShowNotificationPopup(params: {
     return false;
   }
 
-  // Suppress chat notification pop-up if user is already viewing that exact conversation
-  if (notification.category === 'message' && currentPath === '/messages') {
+  // Suppress chat or call notification pop-up if user is already viewing that exact conversation
+  if (isConversationNotification(notification) && currentPath === '/messages') {
     const activeConvId = currentSearch
       ? new URLSearchParams(currentSearch).get('c')
       : null;
-    if (activeConvId && notification.related_conversation_id === activeConvId) {
+    if (
+      activeConvId &&
+      (notification.related_conversation_id === activeConvId ||
+        (!notification.related_conversation_id &&
+          notification.related_route?.trim() === `/messages?c=${activeConvId}`))
+    ) {
       return false;
     }
   }
@@ -293,4 +298,55 @@ export function getCallNotificationType(
   }
   return 'audio';
 }
+
+export function doesNotificationMatchCallSession(
+  notification: Pick<
+    UserNotificationRecord,
+    'category' | 'event_type' | 'related_call_session_id' | 'dedupe_key'
+  >,
+  callSessionId: string,
+  eventPrefix: 'incoming_' | 'all' = 'incoming_'
+): boolean {
+  if (!callSessionId) return false;
+  const evt = (notification.event_type ?? '').toLowerCase();
+  const isCallRow =
+    notification.category === 'call' ||
+    evt.startsWith('incoming_') ||
+    evt.startsWith('call_');
+  if (!isCallRow) return false;
+
+  const matchesSession =
+    notification.related_call_session_id === callSessionId ||
+    notification.dedupe_key === `call-start:${callSessionId}` ||
+    Boolean(notification.dedupe_key?.startsWith(`call-terminal:${callSessionId}:`));
+  if (!matchesSession) return false;
+
+  if (eventPrefix === 'incoming_') {
+    return evt.startsWith('incoming_');
+  }
+  return true;
+}
+
+export function markCallSessionNotificationsReadInList(
+  list: UserNotificationRecord[],
+  callSessionId: string,
+  readAtIso: string,
+  eventPrefix: 'incoming_' | 'all' = 'incoming_'
+): { next: UserNotificationRecord[]; markedIds: string[] } {
+  const markedIds: string[] = [];
+  let changed = false;
+  const next = list.map((item) => {
+    if (
+      !item.read_at &&
+      doesNotificationMatchCallSession(item, callSessionId, eventPrefix)
+    ) {
+      changed = true;
+      markedIds.push(item.id);
+      return { ...item, read_at: readAtIso };
+    }
+    return item;
+  });
+  return { next: changed ? next : list, markedIds };
+}
+
 

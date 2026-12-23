@@ -402,34 +402,44 @@ export async function sendChatMessage(params: {
   return { ok: true, data: data as ChatMessageRecord };
 }
 
-const markReadInFlight = new Map<string, Promise<void>>();
+const markReadInFlight = new Map<
+  string,
+  Promise<{ ok: boolean; markedNotificationCount: number }>
+>();
 
 export async function markConversationRead(
   conversationId: string,
   currentUserId: string,
   appointmentId?: string | null
-): Promise<void> {
-  if (!isSupabaseConfigured || !supabase || !conversationId || !currentUserId) return;
+): Promise<{ ok: boolean; markedNotificationCount: number }> {
+  if (!isSupabaseConfigured || !supabase || !conversationId || !currentUserId) {
+    return { ok: false, markedNotificationCount: 0 };
+  }
 
   const key = `${currentUserId}:${conversationId}`;
   const existing = markReadInFlight.get(key);
   if (existing) {
-    await existing;
-    return;
+    return existing;
   }
 
-  const task = (async () => {
+  const task = (async (): Promise<{ ok: boolean; markedNotificationCount: number }> => {
     const rpcRes = await supabase!.rpc('mark_conversation_as_read', {
       p_conversation_id: conversationId,
     });
 
     if (!rpcRes.error) {
-      return;
+      const markedNotificationCount =
+        typeof rpcRes.data === 'number' && Number.isFinite(rpcRes.data) ? rpcRes.data : 0;
+      return { ok: true, markedNotificationCount };
     }
 
-    // Graceful fallback when migration 0017 has not been applied yet
+    if (!isSchemaPendingError(rpcRes.error)) {
+      return { ok: false, markedNotificationCount: 0 };
+    }
+
+    // Graceful fallback when migration 0017/0018 has not been applied yet
     const nowIso = new Date().toISOString();
-    const updates: PromiseLike<unknown>[] = [
+    const updates: PromiseLike<{ error?: { message?: string } | null }>[] = [
       supabase!
         .from('conversation_members')
         .update({ last_read_at: nowIso, last_delivered_at: nowIso })
@@ -470,7 +480,9 @@ export async function markConversationRead(
       );
     }
 
-    await Promise.all(updates);
+    const results = await Promise.all(updates);
+    const hasError = results.some((r) => Boolean(r?.error));
+    return { ok: !hasError, markedNotificationCount: 0 };
   })().finally(() => {
     if (markReadInFlight.get(key) === task) {
       markReadInFlight.delete(key);
@@ -478,7 +490,7 @@ export async function markConversationRead(
   });
 
   markReadInFlight.set(key, task);
-  await task;
+  return task;
 }
 
 export async function uploadChatDocument(params: {
