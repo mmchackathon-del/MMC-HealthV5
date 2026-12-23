@@ -46,12 +46,44 @@ export function SwasthyaSetuMark({
   );
 }
 
+const ECG_WAVE_PATH =
+  'M 0 18 L 30 18 Q 33.5 15.5 37 18 L 42 18 L 45 20.5 L 50 5 L 55 27.5 L 59.5 18 L 66 18 Q 71 14.5 76 18 L 112 18';
+
+export function SwasthyaSetuEcgLine({ className = 'inline-flex' }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`h-8 w-14 shrink-0 items-center overflow-visible select-none md:w-16 xl:w-28 ${className}`}
+    >
+      <svg
+        viewBox="0 0 112 32"
+        preserveAspectRatio="none"
+        className="h-full w-full overflow-visible"
+        focusable="false"
+      >
+        <path
+          d={ECG_WAVE_PATH}
+          pathLength={100}
+          fill="none"
+          stroke="var(--cc-brand)"
+          strokeWidth="1.85"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+          className="cc-ecg-wave"
+        />
+      </svg>
+    </span>
+  );
+}
+
 export interface SwasthyaSetuLogoProps {
   variant?: 'horizontal' | 'compact' | 'sidebar';
   surface?: 'auto' | 'light' | 'dark';
   language?: LanguageCode;
   showTagline?: boolean;
   showBilingual?: boolean;
+  showEcg?: boolean;
   animate?: boolean;
   className?: string;
 }
@@ -62,6 +94,7 @@ export function SwasthyaSetuLogo({
   language = 'en',
   showTagline = false,
   showBilingual = false,
+  showEcg = false,
   animate = true,
   className = '',
 }: SwasthyaSetuLogoProps) {
@@ -133,6 +166,7 @@ export function SwasthyaSetuLogo({
           <span className={`mt-1 text-xs font-normal ${mutedColor}`}>{tagline}</span>
         ) : null}
       </span>
+      {showEcg ? <SwasthyaSetuEcgLine className="hidden md:inline-flex" /> : null}
     </span>
   );
 }

@@ -82,8 +82,8 @@ export function Header() {
   return (
     <>
       <header className="sticky top-0 z-40 border-t-2 border-t-brand border-b border-border bg-surface/95 shadow-[var(--cc-shadow-sm)] backdrop-blur-md safe-top">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-5 lg:gap-3 lg:px-6 xl:gap-6 xl:px-8">
-          {/* Zone 1: Brand wordmark */}
+        <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-5 lg:max-w-none lg:gap-4 lg:pl-11 lg:pr-6 xl:gap-6 xl:pl-12 xl:pr-8">
+          {/* Zone 1: Brand wordmark + synchronized ECG monitor */}
           <AppLink
             to="/"
             onClick={(event) => {
@@ -98,7 +98,7 @@ export function Header() {
             }}
             className="flex min-w-0 shrink-0 items-center whitespace-nowrap hover:opacity-90"
           >
-            <SwasthyaSetuLogo variant="horizontal" language={language} />
+            <SwasthyaSetuLogo variant="horizontal" language={language} showEcg />
           </AppLink>
 
           {/* Zone 2: Desktop Primary Navigation with Dedicated Services Tab */}

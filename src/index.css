@@ -160,30 +160,72 @@
   }
 }
 
+:root {
+  --cc-heartbeat-cycle: 1.4s;
+  --cc-ecg-cycle: 2.8s;
+}
+
 @keyframes swasthya-heartbeat {
-  0%,
-  6% {
+  /* 1. First contraction (Lub, slightly stronger): 220ms (0% -> 15.7%) */
+  0% {
     transform: scale3d(1, 1, 1) translate3d(0, 0, 0) rotate(0deg);
-    animation-timing-function: cubic-bezier(0.18, 0.92, 0.28, 1);
+    animation-timing-function: cubic-bezier(0.25, 0.08, 0.25, 1);
   }
-  15% {
-    transform: scale3d(1.18, 1.185, 1) translate3d(0, -0.5px, 0) rotate(-1.3deg);
-    animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95);
+  7.5% {
+    transform: scale3d(1.11, 1.115, 1) translate3d(0, -0.3px, 0) rotate(-0.6deg);
+    animation-timing-function: cubic-bezier(0.38, 0, 0.3, 1);
   }
-  25% {
-    transform: scale3d(1.015, 1.015, 1) translate3d(0, 0, 0) rotate(0.3deg);
-    animation-timing-function: cubic-bezier(0.18, 0.9, 0.3, 1);
+  15.7% {
+    transform: scale3d(1.005, 1.005, 1) translate3d(0, 0, 0) rotate(0.08deg);
+    animation-timing-function: ease-out;
   }
-  35% {
-    transform: scale3d(1.12, 1.125, 1) translate3d(0, -0.35px, 0) rotate(0.9deg);
-    animation-timing-function: cubic-bezier(0.24, 0.68, 0.34, 1);
+  /* 2. Interval between beats: 200ms (15.7% -> 30%) */
+  30% {
+    transform: scale3d(1, 1, 1) translate3d(0, 0, 0) rotate(0deg);
+    animation-timing-function: cubic-bezier(0.25, 0.08, 0.25, 1);
   }
-  53% {
+  /* 3. Second contraction (Dub, softer): 220ms (30% -> 45.7%) */
+  37.5% {
+    transform: scale3d(1.075, 1.08, 1) translate3d(0, -0.2px, 0) rotate(0.4deg);
+    animation-timing-function: cubic-bezier(0.38, 0, 0.3, 1);
+  }
+  45.7% {
     transform: scale3d(1, 1, 1) translate3d(0, 0, 0) rotate(0deg);
     animation-timing-function: linear;
   }
+  /* 4. Natural resting interval: 760ms (45.7% -> 100%) */
   100% {
     transform: scale3d(1, 1, 1) translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+@keyframes swasthya-ecg-wave {
+  /* Independent 2.8s slow monitor sweep: one waveform per two double-heartbeats */
+  0%,
+  8% {
+    stroke-dashoffset: 54;
+    opacity: 0;
+    animation-timing-function: linear;
+  }
+  14% {
+    stroke-dashoffset: 40;
+    opacity: 0.92;
+    animation-timing-function: linear;
+  }
+  46% {
+    stroke-dashoffset: -6;
+    opacity: 1;
+    animation-timing-function: linear;
+  }
+  76% {
+    stroke-dashoffset: -68;
+    opacity: 0.85;
+    animation-timing-function: linear;
+  }
+  88%,
+  100% {
+    stroke-dashoffset: -104;
+    opacity: 0;
   }
 }
 
@@ -191,7 +233,15 @@
   transform-origin: center center;
   will-change: transform;
   backface-visibility: hidden;
-  animation: swasthya-heartbeat 1.22s infinite;
+  animation: swasthya-heartbeat var(--cc-heartbeat-cycle) infinite;
+}
+
+.cc-ecg-wave {
+  stroke-dasharray: 54 110;
+  stroke-dashoffset: 54;
+  opacity: 0;
+  will-change: stroke-dashoffset, opacity;
+  animation: swasthya-ecg-wave var(--cc-ecg-cycle) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -209,6 +259,11 @@
   .cc-heartbeat {
     animation: none !important;
     transform: none !important;
+    will-change: auto;
+  }
+  .cc-ecg-wave {
+    animation: none !important;
+    opacity: 0 !important;
     will-change: auto;
   }
 }
