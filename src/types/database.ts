@@ -360,6 +360,7 @@ export interface UserNotificationRecord {
   // Hydrated client display metadata
   sender_name?: string | null;
   sender_avatar_url?: string | null;
+  call_type?: CallType | null;
 }
 
 export interface AuthorizedPeerProfile {

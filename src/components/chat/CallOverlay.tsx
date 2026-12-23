@@ -188,8 +188,7 @@ export function CallOverlay() {
     const incomingVideo = incomingSession.call_type === 'video';
     const roleText =
       peerRole === 'doctor' ? 'Doctor' : peerRole === 'patient' ? 'Patient' : null;
-    const displayCaller =
-      peerLabel || (incomingVideo ? p7.call.incomingVideo : p7.call.incomingAudio);
+    const displayCaller = peerLabel || roleText || 'SwasthyaSetu Member';
 
     return (
       <div
@@ -236,7 +235,11 @@ export function CallOverlay() {
               onClick={() => void acceptIncomingCall()}
               className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 cursor-pointer disabled:opacity-60"
             >
-              <Phone className="h-6 w-6" aria-hidden="true" />
+              {incomingVideo ? (
+                <Video className="h-6 w-6" aria-hidden="true" />
+              ) : (
+                <Phone className="h-6 w-6" aria-hidden="true" />
+              )}
               <span>{p7.call.accept}</span>
             </button>
           </div>
@@ -308,12 +311,19 @@ export function CallOverlay() {
           />
           <div className="min-w-0">
             <h2 className="truncate text-lg font-semibold leading-tight">{displayPeer}</h2>
-            <p className="text-xs text-slate-300" aria-live="polite">
-              {statusText}
-              {showTimer ? ` · ${formatCallDuration(elapsedSeconds)}` : ''}
-              {callState === 'connected' || callState === 'reconnecting'
-                ? ` · ${qualityText}`
-                : ''}
+            <p className="flex items-center gap-1.5 text-xs text-slate-300" aria-live="polite">
+              {isVideo ? (
+                <Video className="h-3.5 w-3.5 shrink-0 text-teal-300" aria-hidden="true" />
+              ) : (
+                <Phone className="h-3.5 w-3.5 shrink-0 text-teal-300" aria-hidden="true" />
+              )}
+              <span>
+                {statusText}
+                {showTimer ? ` · ${formatCallDuration(elapsedSeconds)}` : ''}
+                {callState === 'connected' || callState === 'reconnecting'
+                  ? ` · ${qualityText}`
+                  : ''}
+              </span>
             </p>
           </div>
         </div>

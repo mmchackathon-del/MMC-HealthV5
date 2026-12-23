@@ -24,6 +24,7 @@ import type { UserNotificationRecord } from '../types/database';
 import {
   countUnreadNotifications,
   isConversationNotification,
+  markConversationNotificationsReadInList,
   mergeNotificationsIdempotently,
   resolveNotificationRoute,
   shouldShowNotificationPopup,
@@ -45,6 +46,7 @@ interface NotificationContextValue {
   loadMore: () => Promise<void>;
   markRead: (id: string) => Promise<void>;
   markAllRead: () => Promise<void>;
+  markConversationNotificationsRead: (conversationId: string, appointmentId?: string | null) => void;
   openNotification: (notification: UserNotificationRecord) => Promise<void>;
   dismissPopup: (id: string) => void;
 }
@@ -250,6 +252,28 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     await markAllNotificationsReadService(activeUid);
   }, [clearPopupTimers]);
 
+  const markConversationNotificationsRead = useCallback(
+    (conversationId: string, appointmentId?: string | null) => {
+      if (!userIdRef.current || !conversationId) return;
+      const nowIso = new Date().toISOString();
+      const { next, markedIds } = markConversationNotificationsReadInList(
+        notificationsRef.current,
+        conversationId,
+        nowIso,
+        appointmentId
+      );
+      if (markedIds.length > 0) {
+        notificationsRef.current = next;
+        setNotifications(next);
+        setServerUnreadCount((c) => Math.max(0, c - markedIds.length));
+        for (const id of markedIds) {
+          dismissPopup(id);
+        }
+      }
+    },
+    [dismissPopup]
+  );
+
   const openNotification = useCallback(
     async (notification: UserNotificationRecord) => {
       if (!notification.read_at) {
@@ -334,17 +358,34 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         {
           onInsert: (incoming) => {
             if (disposed || userIdRef.current !== userId) return;
+            const isTabVisible =
+              typeof document === 'undefined' || document.visibilityState === 'visible';
+            const activeConvId =
+              currentPathRef.current === '/messages' && currentSearchRef.current
+                ? new URLSearchParams(currentSearchRef.current).get('c')
+                : null;
+            const isViewingThisMessageThread =
+              isTabVisible &&
+              incoming.category === 'message' &&
+              Boolean(activeConvId && incoming.related_conversation_id === activeConvId);
+            const normalizedIncoming =
+              isViewingThisMessageThread && !incoming.read_at
+                ? { ...incoming, read_at: new Date().toISOString() }
+                : incoming;
+
             const alreadyExists =
-              knownIdsRef.current.has(incoming.id) ||
-              notificationsRef.current.some((n) => n.id === incoming.id);
-            knownIdsRef.current.add(incoming.id);
-            const merged = mergeNotificationsIdempotently(notificationsRef.current, [incoming]);
+              knownIdsRef.current.has(normalizedIncoming.id) ||
+              notificationsRef.current.some((n) => n.id === normalizedIncoming.id);
+            knownIdsRef.current.add(normalizedIncoming.id);
+            const merged = mergeNotificationsIdempotently(notificationsRef.current, [
+              normalizedIncoming,
+            ]);
             notificationsRef.current = merged;
             setNotifications(merged);
-            if (!alreadyExists && !incoming.read_at) {
+            if (!alreadyExists && !normalizedIncoming.read_at) {
               setServerUnreadCount((c) => c + 1);
             }
-            enqueuePopupRef.current(incoming);
+            enqueuePopupRef.current(normalizedIncoming);
           },
           onUpdate: (updated) => {
             if (disposed || userIdRef.current !== userId) return;
@@ -452,6 +493,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       loadMore,
       markRead,
       markAllRead,
+      markConversationNotificationsRead,
       openNotification,
       dismissPopup,
     }),
@@ -467,6 +509,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       loadMore,
       markRead,
       markAllRead,
+      markConversationNotificationsRead,
       openNotification,
       dismissPopup,
     ]

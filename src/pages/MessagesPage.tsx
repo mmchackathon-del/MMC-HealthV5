@@ -4,6 +4,8 @@ import { Lock, PhoneCall, ShieldAlert } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { useCall } from '../context/CallContext';
+import { useNotifications } from '../context/NotificationContext';
+import { usePresence } from '../context/PresenceContext';
 import {
   createSignedChatMediaUrl,
   fetchCallHistory,
@@ -16,22 +18,33 @@ import {
   subscribeToUserConversations,
   uploadChatDocument,
   uploadVoiceMessage,
+  type ConversationSubscriptionHandle,
 } from '../lib/chatService';
 import type {
   CallSessionRecord,
   ChatMessageRecord,
   ConversationRecord,
 } from '../types/database';
-import { filterConversations, mergeMessagesIdempotently } from '../utils/chatUtils';
+import {
+  filterConversations,
+  mergeMessagesIdempotently,
+  shouldAutoMarkConversationRead,
+} from '../utils/chatUtils';
 import { AppLink } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/Feedback';
 import { ConversationSidebar } from '../components/chat/ConversationSidebar';
 import { MessageThreadPane } from '../components/chat/MessageThreadPane';
 
+const TYPING_STOP_DELAY_MS = 2200;
+const TYPING_HEARTBEAT_MS = 1400;
+const PEER_TYPING_EXPIRE_MS = 3500;
+
 export function MessagesPage() {
   const { p7, currentSearch, navigate, pushToast } = useApp();
   const { user, configured } = useAuth();
   const { startCall, callBusy } = useCall();
+  const { onlineUserIds, isUserOnline } = usePresence();
+  const { markConversationNotificationsRead } = useNotifications();
   const userId = user?.id ?? null;
 
   const [sidebarTab, setSidebarTab] = useState<'chats' | 'history'>('chats');
@@ -47,7 +60,6 @@ export function MessagesPage() {
   const [messageInput, setMessageInput] = useState('');
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
-  const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
   const [peerTyping, setPeerTyping] = useState(false);
   const [loading, setLoading] = useState(false);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -58,10 +70,15 @@ export function MessagesPage() {
   const [unreadBelowCount, setUnreadBelowCount] = useState(0);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const channelRef = useRef<RealtimeChannel | null>(null);
+  const convSubRef = useRef<ConversationSubscriptionHandle | null>(null);
   const userConvsChanRef = useRef<RealtimeChannel | null>(null);
   const selectedConvIdRef = useRef<string | null>(selectedConvId);
+  const selectedConvRef = useRef<ConversationRecord | null>(null);
+  const conversationsRef = useRef<ConversationRecord[]>([]);
   const typingTimeoutRef = useRef<number | null>(null);
+  const peerTypingTimeoutRef = useRef<number | null>(null);
+  const typingSentRef = useRef<boolean>(false);
+  const typingHeartbeatAtRef = useRef<number>(0);
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const isNearBottomRef = useRef<boolean>(true);
@@ -77,6 +94,10 @@ export function MessagesPage() {
   useEffect(() => {
     selectedConvIdRef.current = selectedConvId;
   }, [selectedConvId]);
+
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
 
   const selectConversation = useCallback(
     (convId: string | null) => {
@@ -128,9 +149,38 @@ export function MessagesPage() {
     [conversations, selectedConvId]
   );
 
+  useEffect(() => {
+    selectedConvRef.current = selectedConv;
+  }, [selectedConv]);
+
   const filteredConvs = useMemo(
     () => filterConversations(conversations, searchQuery),
     [conversations, searchQuery]
+  );
+
+  const syncConversationReadState = useCallback(
+    (convId: string) => {
+      if (!userId || !convId) return;
+      const visible =
+        typeof document === 'undefined' ? 'visible' : document.visibilityState;
+      if (
+        !shouldAutoMarkConversationRead({
+          selectedConvId: selectedConvIdRef.current,
+          targetConvId: convId,
+          visibilityState: visible,
+        })
+      ) {
+        return;
+      }
+      const matchedConv = conversationsRef.current.find((c) => c.id === convId) ?? null;
+      const apptId = matchedConv?.appointment_id ?? null;
+      setConversations((prev) =>
+        prev.map((c) => (c.id === convId && (c.unread_count ?? 0) !== 0 ? { ...c, unread_count: 0 } : c))
+      );
+      markConversationNotificationsRead(convId, apptId);
+      void markConversationRead(convId, userId, apptId);
+    },
+    [userId, markConversationNotificationsRead]
   );
 
   const loadSidebar = useCallback(async () => {
@@ -185,15 +235,21 @@ export function MessagesPage() {
       },
       onNewMessage: (msg) => {
         if (msg.sender_id === userId || msg.message_type === 'call_event') return;
+        const visible =
+          typeof document === 'undefined' ? 'visible' : document.visibilityState;
+        const isOpenAndVisible = shouldAutoMarkConversationRead({
+          selectedConvId: selectedConvIdRef.current,
+          targetConvId: msg.conversation_id,
+          visibilityState: visible,
+        });
         setConversations((prev) => {
           const idx = prev.findIndex((c) => c.id === msg.conversation_id);
           if (idx === -1) return prev;
-          const isOpen = selectedConvIdRef.current === msg.conversation_id;
           return prev.map((c) =>
             c.id === msg.conversation_id
               ? {
                   ...c,
-                  unread_count: isOpen ? 0 : (c.unread_count ?? 0) + 1,
+                  unread_count: isOpenAndVisible ? 0 : (c.unread_count ?? 0) + 1,
                 }
               : c
           );
@@ -207,17 +263,41 @@ export function MessagesPage() {
     };
   }, [userId, configured, loadSidebar]);
 
+  const stopTypingNow = useCallback(() => {
+    if (typingTimeoutRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = null;
+    }
+    if (typingSentRef.current) {
+      typingSentRef.current = false;
+      typingHeartbeatAtRef.current = 0;
+      convSubRef.current?.sendTyping(false);
+    }
+  }, []);
+
+  const clearPeerTyping = useCallback(() => {
+    if (peerTypingTimeoutRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(peerTypingTimeoutRef.current);
+      peerTypingTimeoutRef.current = null;
+    }
+    setPeerTyping(false);
+  }, []);
+
   // Load selected conversation messages + subscribe to Realtime channel
   useEffect(() => {
     if (!userId || !configured || !selectedConvId) {
+      stopTypingNow();
+      clearPeerTyping();
+      convSubRef.current?.close();
+      convSubRef.current = null;
       setMessages([]);
-      setPeerTyping(false);
       return;
     }
 
     let cancelled = false;
     setMessagesLoading(true);
     setUnreadBelowCount(0);
+    clearPeerTyping();
     forceScrollRef.current = true;
     isNearBottomRef.current = true;
     prevMsgCountRef.current = 0;
@@ -226,22 +306,22 @@ export function MessagesPage() {
       if (cancelled) return;
       if (res.ok && res.data) {
         setMessages(res.data);
-        setConversations((prev) =>
-          prev.map((c) => (c.id === selectedConvId ? { ...c, unread_count: 0 } : c))
-        );
-        void markConversationRead(selectedConvId, userId);
+        syncConversationReadState(selectedConvId);
       }
       setMessagesLoading(false);
     });
 
-    removeRealtimeChannel(channelRef.current);
-    channelRef.current = subscribeToConversation(selectedConvId, userId, {
+    convSubRef.current?.close();
+    convSubRef.current = subscribeToConversation(selectedConvId, userId, {
       onMessage: (msg) => {
         setMessages((prev) => mergeMessagesIdempotently(prev, [msg]));
         if (msg.sender_id === userId) {
           forceScrollRef.current = true;
         } else {
-          void markConversationRead(selectedConvId, userId);
+          if (msg.message_type !== 'call_event') {
+            clearPeerTyping();
+          }
+          syncConversationReadState(selectedConvId);
           if (!isNearBottomRef.current) {
             setUnreadBelowCount((c) => c + 1);
           }
@@ -250,20 +330,55 @@ export function MessagesPage() {
       onMessageUpdate: (msg) => {
         setMessages((prev) => mergeMessagesIdempotently(prev, [msg]));
       },
-      onTyping: ({ isTyping }) => {
-        setPeerTyping(isTyping);
-      },
-      onPresenceSync: (ids) => {
-        setOnlineUserIds(ids);
+      onTyping: ({ userId: senderId, isTyping }) => {
+        const expectedPeerId = selectedConvRef.current?.peer_user_id;
+        if (expectedPeerId && senderId !== expectedPeerId) return;
+        if (peerTypingTimeoutRef.current !== null && typeof window !== 'undefined') {
+          window.clearTimeout(peerTypingTimeoutRef.current);
+          peerTypingTimeoutRef.current = null;
+        }
+        if (isTyping) {
+          setPeerTyping(true);
+          if (typeof window !== 'undefined') {
+            peerTypingTimeoutRef.current = window.setTimeout(() => {
+              peerTypingTimeoutRef.current = null;
+              setPeerTyping(false);
+            }, PEER_TYPING_EXPIRE_MS);
+          }
+        } else {
+          setPeerTyping(false);
+        }
       },
     });
 
     return () => {
       cancelled = true;
-      removeRealtimeChannel(channelRef.current);
-      channelRef.current = null;
+      stopTypingNow();
+      clearPeerTyping();
+      convSubRef.current?.close();
+      convSubRef.current = null;
     };
-  }, [userId, configured, selectedConvId]);
+  }, [userId, configured, selectedConvId, syncConversationReadState, stopTypingNow, clearPeerTyping]);
+
+  // Mark active conversation read when user brings background tab/window back to foreground,
+  // and clear active typing broadcast when hiding tab.
+  useEffect(() => {
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        stopTypingNow();
+        return;
+      }
+      if (selectedConvIdRef.current) {
+        syncConversationReadState(selectedConvIdRef.current);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+    };
+  }, [syncConversationReadState, stopTypingNow]);
 
   useEffect(() => {
     const prevCount = prevMsgCountRef.current;
@@ -281,22 +396,27 @@ export function MessagesPage() {
     }
   }, [messages.length, scrollToBottom]);
 
-  const emitTyping = (isTyping: boolean) => {
-    if (!channelRef.current || !user) return;
-    void channelRef.current.send({
-      type: 'broadcast',
-      event: 'typing',
-      payload: { userId: user.id, isTyping },
-    });
-  };
-
   const handleInputChange = (val: string) => {
     setMessageInput(val);
-    emitTyping(val.trim().length > 0);
-    if (typingTimeoutRef.current !== null) {
-      window.clearTimeout(typingTimeoutRef.current);
+    if (!convSubRef.current || !user) return;
+    if (val.trim().length > 0) {
+      const now = Date.now();
+      if (!typingSentRef.current || now - typingHeartbeatAtRef.current >= TYPING_HEARTBEAT_MS) {
+        typingSentRef.current = true;
+        typingHeartbeatAtRef.current = now;
+        convSubRef.current.sendTyping(true);
+      }
+      if (typingTimeoutRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(typingTimeoutRef.current);
+      }
+      if (typeof window !== 'undefined') {
+        typingTimeoutRef.current = window.setTimeout(() => {
+          stopTypingNow();
+        }, TYPING_STOP_DELAY_MS);
+      }
+    } else {
+      stopTypingNow();
     }
-    typingTimeoutRef.current = window.setTimeout(() => emitTyping(false), 2000);
   };
 
   const handleSendText = async (e: React.FormEvent) => {
@@ -306,7 +426,7 @@ export function MessagesPage() {
     const tempId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setSending(true);
     setMessageInput('');
-    emitTyping(false);
+    stopTypingNow();
 
     const res = await sendChatMessage({
       conversationId: selectedConvId,
@@ -366,9 +486,13 @@ export function MessagesPage() {
     }
   };
 
-  const isPeerOnline = Boolean(
-    selectedConv?.peer_user_id && onlineUserIds.includes(selectedConv.peer_user_id)
-  );
+  const isPeerOnline = isUserOnline(selectedConv?.peer_user_id);
+
+  useEffect(() => {
+    if (!isPeerOnline) {
+      clearPeerTyping();
+    }
+  }, [isPeerOnline, clearPeerTyping]);
 
   // Unauthenticated gate
   if (!user) {
@@ -501,6 +625,7 @@ export function MessagesPage() {
           onOpenVoiceRecorder={() => setShowVoiceRecorder(true)}
           onFileSelected={(e) => void handleFileSelected(e)}
           onInputChange={handleInputChange}
+          onInputBlur={stopTypingNow}
           onSendText={(e) => void handleSendText(e)}
         />
       </div>

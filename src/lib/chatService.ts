@@ -17,6 +17,8 @@ import type {
 import {
   buildDefaultStunIceServers,
   countUnreadMessages,
+  isGenericDisplayName,
+  isValidTypingBroadcast,
   normalizeTurnCredentialsResponse,
   resolvePeerDisplayName,
   validateChatAttachment,
@@ -71,21 +73,26 @@ export async function fetchAuthorizedPeerProfiles(
   const uniqueIds = Array.from(new Set(peerIds.filter((id) => Boolean(id && id.trim()))));
   if (uniqueIds.length === 0) return result;
 
+  const knownMeta = new Map<string, { role: AuthorizedPeerProfile['role']; avatar_url: string | null }>();
+
   try {
     const rpcRes = await supabase.rpc('get_authorized_peer_profiles', {
       p_peer_ids: uniqueIds,
     });
     if (!rpcRes.error && Array.isArray(rpcRes.data)) {
       for (const row of rpcRes.data as AuthorizedPeerProfile[]) {
-        if (row?.user_id) {
-          const cleanName = typeof row.display_name === 'string' ? row.display_name.trim() : '';
+        if (!row?.user_id) continue;
+        const cleanName = typeof row.display_name === 'string' ? row.display_name.trim() : '';
+        const safeAvatar =
+          typeof row.avatar_url === 'string' && row.avatar_url.startsWith('https://')
+            ? row.avatar_url
+            : null;
+        knownMeta.set(row.user_id, { role: row.role, avatar_url: safeAvatar });
+        if (!isGenericDisplayName(cleanName)) {
           result.set(row.user_id, {
             user_id: row.user_id,
-            display_name: resolvePeerDisplayName(cleanName || null, row.role),
-            avatar_url:
-              typeof row.avatar_url === 'string' && row.avatar_url.startsWith('https://')
-                ? row.avatar_url
-                : null,
+            display_name: resolvePeerDisplayName(cleanName, row.role),
+            avatar_url: safeAvatar,
             role: row.role,
           });
         }
@@ -93,14 +100,9 @@ export async function fetchAuthorizedPeerProfiles(
       if (result.size >= uniqueIds.length) {
         return result;
       }
+    } else if (rpcRes.error) {
       console.warn(
-        '[SwasthyaSetu] Some peer profiles could not be resolved via get_authorized_peer_profiles.',
-        { requested: uniqueIds.length, resolved: result.size }
-      );
-    }
-    if (rpcRes.error) {
-      console.warn(
-        '[SwasthyaSetu] get_authorized_peer_profiles failed — ensure migrations 0014–0016 are applied.',
+        '[SwasthyaSetu] get_authorized_peer_profiles failed — ensure migrations 0014–0017 are applied.',
         { code: rpcRes.error.code ?? 'unknown' }
       );
     }
@@ -110,15 +112,45 @@ export async function fetchAuthorizedPeerProfiles(
     );
   }
 
-  // Safe fallback for projects with an authorized profiles SELECT policy
-  // (selects strictly display_name & avatar_url — NEVER email, phone, DOB, or address).
+  // Fallback 1: check verified doctor_profiles first so doctors keep real names & 'doctor' role
   const unresolvedAfterRpc = uniqueIds.filter((id) => !result.has(id));
   if (unresolvedAfterRpc.length > 0) {
+    try {
+      const { data } = await supabase
+        .from('doctor_profiles')
+        .select('user_id, full_name, photo_url')
+        .in('user_id', unresolvedAfterRpc);
+      for (const row of (data ?? []) as Array<{
+        user_id: string;
+        full_name: string | null;
+        photo_url: string | null;
+      }>) {
+        const cleanName = typeof row.full_name === 'string' ? row.full_name.trim() : '';
+        if (row.user_id && !isGenericDisplayName(cleanName)) {
+          result.set(row.user_id, {
+            user_id: row.user_id,
+            display_name: resolvePeerDisplayName(cleanName, 'doctor'),
+            avatar_url:
+              typeof row.photo_url === 'string' && row.photo_url.startsWith('https://')
+                ? row.photo_url
+                : knownMeta.get(row.user_id)?.avatar_url ?? null,
+            role: 'doctor',
+          });
+        }
+      }
+    } catch {
+      // Safe fallback
+    }
+  }
+
+  // Fallback 2: authorized profiles SELECT (strictly display_name & avatar_url, never PII)
+  const unresolvedAfterDoctors = uniqueIds.filter((id) => !result.has(id));
+  if (unresolvedAfterDoctors.length > 0) {
     try {
       const { data: profileRows, error: profileErr } = await supabase
         .from('profiles')
         .select('id, display_name, avatar_url')
-        .in('id', unresolvedAfterRpc);
+        .in('id', unresolvedAfterDoctors);
       if (!profileErr && Array.isArray(profileRows)) {
         for (const row of profileRows as Array<{
           id: string;
@@ -126,50 +158,36 @@ export async function fetchAuthorizedPeerProfiles(
           avatar_url: string | null;
         }>) {
           const cleanName = typeof row.display_name === 'string' ? row.display_name.trim() : '';
-          if (row.id && cleanName) {
+          if (row.id && !isGenericDisplayName(cleanName)) {
+            const meta = knownMeta.get(row.id);
+            const role = meta?.role ?? 'patient';
             result.set(row.id, {
               user_id: row.id,
-              display_name: resolvePeerDisplayName(cleanName, 'patient'),
+              display_name: resolvePeerDisplayName(cleanName, role),
               avatar_url:
                 typeof row.avatar_url === 'string' && row.avatar_url.startsWith('https://')
                   ? row.avatar_url
-                  : null,
-              role: 'patient',
+                  : meta?.avatar_url ?? null,
+              role,
             });
           }
         }
       }
     } catch {
-      // Blocked by RLS (expected if migration 0014/0015/0016 has not been applied)
+      // Blocked by RLS if migrations 0014–0017 are not applied
     }
   }
 
-  const unresolvedAfterProfiles = uniqueIds.filter((id) => !result.has(id));
-  if (unresolvedAfterProfiles.length > 0) {
-    try {
-      const { data } = await supabase
-        .from('doctor_profiles')
-        .select('user_id, full_name, photo_url')
-        .in('user_id', unresolvedAfterProfiles);
-      for (const row of (data ?? []) as Array<{
-        user_id: string;
-        full_name: string | null;
-        photo_url: string | null;
-      }>) {
-        if (row.user_id && row.full_name) {
-          result.set(row.user_id, {
-            user_id: row.user_id,
-            display_name: resolvePeerDisplayName(row.full_name, 'doctor'),
-            avatar_url:
-              typeof row.photo_url === 'string' && row.photo_url.startsWith('https://')
-                ? row.photo_url
-                : null,
-            role: 'doctor',
-          });
-        }
-      }
-    } catch {
-      // Safe empty map fallback
+  // Fill any still-unresolved known peers with their role fallback
+  for (const id of uniqueIds) {
+    if (!result.has(id) && knownMeta.has(id)) {
+      const meta = knownMeta.get(id)!;
+      result.set(id, {
+        user_id: id,
+        display_name: resolvePeerDisplayName(null, meta.role),
+        avatar_url: meta.avatar_url,
+        role: meta.role,
+      });
     }
   }
 
@@ -384,25 +402,83 @@ export async function sendChatMessage(params: {
   return { ok: true, data: data as ChatMessageRecord };
 }
 
+const markReadInFlight = new Map<string, Promise<void>>();
+
 export async function markConversationRead(
   conversationId: string,
-  currentUserId: string
+  currentUserId: string,
+  appointmentId?: string | null
 ): Promise<void> {
-  if (!isSupabaseConfigured || !supabase) return;
-  const nowIso = new Date().toISOString();
-  await Promise.all([
-    supabase
-      .from('conversation_members')
-      .update({ last_read_at: nowIso, last_delivered_at: nowIso })
-      .eq('conversation_id', conversationId)
-      .eq('user_id', currentUserId),
-    supabase
-      .from('messages')
-      .update({ delivery_status: 'read', read_at: nowIso })
-      .eq('conversation_id', conversationId)
-      .neq('sender_id', currentUserId)
-      .neq('delivery_status', 'read'),
-  ]);
+  if (!isSupabaseConfigured || !supabase || !conversationId || !currentUserId) return;
+
+  const key = `${currentUserId}:${conversationId}`;
+  const existing = markReadInFlight.get(key);
+  if (existing) {
+    await existing;
+    return;
+  }
+
+  const task = (async () => {
+    const rpcRes = await supabase!.rpc('mark_conversation_as_read', {
+      p_conversation_id: conversationId,
+    });
+
+    if (!rpcRes.error) {
+      return;
+    }
+
+    // Graceful fallback when migration 0017 has not been applied yet
+    const nowIso = new Date().toISOString();
+    const updates: PromiseLike<unknown>[] = [
+      supabase!
+        .from('conversation_members')
+        .update({ last_read_at: nowIso, last_delivered_at: nowIso })
+        .eq('conversation_id', conversationId)
+        .eq('user_id', currentUserId),
+      supabase!
+        .from('messages')
+        .update({ delivery_status: 'read', read_at: nowIso })
+        .eq('conversation_id', conversationId)
+        .neq('sender_id', currentUserId)
+        .neq('delivery_status', 'read'),
+      supabase!
+        .from('user_notifications')
+        .update({ read_at: nowIso })
+        .eq('user_id', currentUserId)
+        .is('read_at', null)
+        .eq('related_conversation_id', conversationId)
+        .in('category', ['message', 'call']),
+      supabase!
+        .from('user_notifications')
+        .update({ read_at: nowIso })
+        .eq('user_id', currentUserId)
+        .is('read_at', null)
+        .eq('related_route', `/messages?c=${conversationId}`)
+        .in('category', ['message', 'call']),
+    ];
+
+    if (appointmentId) {
+      updates.push(
+        supabase!
+          .from('user_notifications')
+          .update({ read_at: nowIso })
+          .eq('user_id', currentUserId)
+          .is('read_at', null)
+          .is('related_conversation_id', null)
+          .eq('related_appointment_id', appointmentId)
+          .in('category', ['message', 'call'])
+      );
+    }
+
+    await Promise.all(updates);
+  })().finally(() => {
+    if (markReadInFlight.get(key) === task) {
+      markReadInFlight.delete(key);
+    }
+  });
+
+  markReadInFlight.set(key, task);
+  await task;
 }
 
 export async function uploadChatDocument(params: {
@@ -678,70 +754,120 @@ export async function fetchTurnIceServers(
 }
 
 let chatChannelSeq = 0;
+const pendingConvTopicRemovals = new Map<string, Promise<unknown>>();
+
+export interface ConversationSubscriptionHandle {
+  sendTyping: (isTyping: boolean) => void;
+  close: () => void;
+}
 
 export function subscribeToConversation(
   conversationId: string,
   currentUserId: string,
   handlers: {
+    expectedPeerId?: string | null;
     onMessage: (msg: ChatMessageRecord) => void;
     onMessageUpdate: (msg: ChatMessageRecord) => void;
     onTyping: (payload: { userId: string; isTyping: boolean }) => void;
-    onPresenceSync: (onlineUserIds: string[]) => void;
   }
-): RealtimeChannel | null {
+): ConversationSubscriptionHandle | null {
   if (!isSupabaseConfigured || !supabase) return null;
 
-  chatChannelSeq += 1;
-  const channel = supabase.channel(`conv:${conversationId}:${chatChannelSeq}`, {
-    config: { presence: { key: currentUserId } },
-  });
+  // Deterministic topic shared by both participants so typing broadcasts reach the peer
+  const topic = `conv-live:${conversationId}`;
+  let disposed = false;
+  let activeChannel: RealtimeChannel | null = null;
+  let subscribed = false;
 
-  channel
-    .on(
-      'postgres_changes',
-      {
-        event: 'INSERT',
-        schema: 'public',
-        table: 'messages',
-        filter: `conversation_id=eq.${conversationId}`,
+  const attach = async () => {
+    const prevRemoval = pendingConvTopicRemovals.get(topic);
+    if (prevRemoval) {
+      await prevRemoval.catch(() => undefined);
+    }
+    if (disposed || !supabase) return;
+
+    const channel = supabase.channel(topic, {
+      config: {
+        broadcast: { self: false },
       },
-      (payload) => {
-        if (payload.new) {
-          handlers.onMessage(payload.new as ChatMessageRecord);
-        }
-      }
-    )
-    .on(
-      'postgres_changes',
-      {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'messages',
-        filter: `conversation_id=eq.${conversationId}`,
-      },
-      (payload) => {
-        if (payload.new) {
-          handlers.onMessageUpdate(payload.new as ChatMessageRecord);
-        }
-      }
-    )
-    .on('broadcast', { event: 'typing' }, (event) => {
-      const p = event.payload as { userId?: string; isTyping?: boolean } | undefined;
-      if (p?.userId && p.userId !== currentUserId) {
-        handlers.onTyping({ userId: p.userId, isTyping: Boolean(p.isTyping) });
-      }
-    })
-    .on('presence', { event: 'sync' }, () => {
-      const state = channel.presenceState();
-      handlers.onPresenceSync(Object.keys(state));
-    })
-    .subscribe(async (status) => {
-      if (status === 'SUBSCRIBED') {
-        await channel.track({ online_at: new Date().toISOString() });
-      }
     });
+    activeChannel = channel;
 
-  return channel;
+    channel
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages',
+          filter: `conversation_id=eq.${conversationId}`,
+        },
+        (payload) => {
+          if (disposed || activeChannel !== channel) return;
+          if (payload.new) {
+            handlers.onMessage(payload.new as ChatMessageRecord);
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'messages',
+          filter: `conversation_id=eq.${conversationId}`,
+        },
+        (payload) => {
+          if (disposed || activeChannel !== channel) return;
+          if (payload.new) {
+            handlers.onMessageUpdate(payload.new as ChatMessageRecord);
+          }
+        }
+      )
+      .on('broadcast', { event: 'typing' }, (event) => {
+        if (disposed || activeChannel !== channel) return;
+        const validated = isValidTypingBroadcast({
+          payload: event.payload,
+          currentUserId,
+          expectedPeerId: handlers.expectedPeerId,
+        });
+        if (validated.valid) {
+          handlers.onTyping({ userId: validated.userId, isTyping: validated.isTyping });
+        }
+      })
+      .subscribe((status) => {
+        if (disposed || activeChannel !== channel) return;
+        subscribed = status === 'SUBSCRIBED';
+      });
+  };
+
+  void attach();
+
+  return {
+    sendTyping: (isTyping: boolean) => {
+      if (disposed || !activeChannel || !subscribed) return;
+      void activeChannel.send({
+        type: 'broadcast',
+        event: 'typing',
+        payload: { userId: currentUserId, isTyping: Boolean(isTyping) },
+      });
+    },
+    close: () => {
+      disposed = true;
+      subscribed = false;
+      const ch = activeChannel;
+      activeChannel = null;
+      if (ch && supabase) {
+        const removal = supabase.removeChannel(ch).catch(() => undefined);
+        pendingConvTopicRemovals.set(topic, removal);
+        void removal.finally(() => {
+          if (pendingConvTopicRemovals.get(topic) === removal) {
+            pendingConvTopicRemovals.delete(topic);
+          }
+        });
+      }
+    },
+  };
 }
 
 export function subscribeToCallSignals(

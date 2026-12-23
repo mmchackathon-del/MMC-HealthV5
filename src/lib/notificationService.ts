@@ -38,19 +38,48 @@ async function hydrateNotificationSenders(
   const senderIds = Array.from(
     new Set(rows.map((r) => r.sender_id).filter((id): id is string => Boolean(id)))
   );
-  if (senderIds.length === 0) return rows;
+  const callSessionIds = Array.from(
+    new Set(
+      rows
+        .filter((r) => r.category === 'call' && Boolean(r.related_call_session_id))
+        .map((r) => r.related_call_session_id!)
+    )
+  );
 
-  const peerMap = await fetchAuthorizedPeerProfiles(senderIds);
-  if (peerMap.size === 0) return rows;
+  const [peerMap, callTypesMap] = await Promise.all([
+    senderIds.length > 0 ? fetchAuthorizedPeerProfiles(senderIds) : Promise.resolve(new Map()),
+    callSessionIds.length > 0 && isSupabaseConfigured && supabase
+      ? supabase
+          .from('call_sessions')
+          .select('id, call_type')
+          .in('id', callSessionIds)
+          .then(({ data, error }) => {
+            const map = new Map<string, 'audio' | 'video'>();
+            if (!error && Array.isArray(data)) {
+              for (const cs of data as Array<{ id: string; call_type: 'audio' | 'video' }>) {
+                if (cs.id && (cs.call_type === 'video' || cs.call_type === 'audio')) {
+                  map.set(cs.id, cs.call_type);
+                }
+              }
+            }
+            return map;
+          })
+      : Promise.resolve(new Map<string, 'audio' | 'video'>()),
+  ]);
+
+  if (peerMap.size === 0 && callTypesMap.size === 0) return rows;
 
   return rows.map((row) => {
-    if (!row.sender_id) return row;
-    const peer = peerMap.get(row.sender_id);
-    if (!peer) return row;
+    const peer = row.sender_id ? peerMap.get(row.sender_id) : undefined;
+    const resolvedCallType = row.related_call_session_id
+      ? callTypesMap.get(row.related_call_session_id) ?? row.call_type ?? null
+      : row.call_type ?? null;
+    if (!peer && !resolvedCallType) return row;
     return {
       ...row,
-      sender_name: peer.display_name,
-      sender_avatar_url: peer.avatar_url,
+      sender_name: peer ? peer.display_name : row.sender_name,
+      sender_avatar_url: peer ? peer.avatar_url : row.sender_avatar_url,
+      call_type: resolvedCallType,
     };
   });
 }
@@ -177,9 +206,9 @@ export function subscribeToUserNotifications(
         if (!raw || raw.user_id !== userId) return;
         // Dispatch immediately so badge, panel, and pop-up update without waiting on RPC hydration
         handlers.onInsert(raw);
-        if (raw.sender_id) {
+        if (raw.sender_id || (raw.category === 'call' && raw.related_call_session_id)) {
           void hydrateNotificationSenders([raw]).then(([hydrated]) => {
-            if (hydrated && hydrated.sender_name) {
+            if (hydrated && (hydrated.sender_name || hydrated.call_type)) {
               handlers.onUpdate(hydrated);
             }
           });
@@ -198,9 +227,12 @@ export function subscribeToUserNotifications(
         const raw = payload.new as UserNotificationRecord | undefined;
         if (!raw || raw.user_id !== userId) return;
         handlers.onUpdate(raw);
-        if (raw.sender_id && !raw.sender_name) {
+        if (
+          (raw.sender_id && !raw.sender_name) ||
+          (raw.category === 'call' && raw.related_call_session_id && !raw.call_type)
+        ) {
           void hydrateNotificationSenders([raw]).then(([hydrated]) => {
-            if (hydrated && hydrated.sender_name) {
+            if (hydrated && (hydrated.sender_name || hydrated.call_type)) {
               handlers.onUpdate(hydrated);
             }
           });

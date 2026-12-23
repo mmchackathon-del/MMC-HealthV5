@@ -9,6 +9,7 @@ import {
   PhoneCall,
   Pill,
   ShieldCheck,
+  Video,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useNotifications } from '../../context/NotificationContext';
@@ -16,16 +17,21 @@ import type { UserNotificationRecord } from '../../types/database';
 import {
   filterNotificationsByTab,
   formatRelativeNotificationTime,
+  getCallNotificationType,
   type NotificationFilterTab,
 } from '../../utils/notificationUtils';
 
-function CategoryIcon({ category }: { category: UserNotificationRecord['category'] }) {
+function CategoryIcon({ notification }: { notification: UserNotificationRecord }) {
   const cls = 'h-4 w-4 shrink-0';
-  switch (category) {
+  switch (notification.category) {
     case 'message':
       return <MessageSquare className={`${cls} text-brand`} aria-hidden="true" />;
     case 'call':
-      return <PhoneCall className={`${cls} text-emergency`} aria-hidden="true" />;
+      return getCallNotificationType(notification) === 'video' ? (
+        <Video className={`${cls} text-brand`} aria-hidden="true" />
+      ) : (
+        <PhoneCall className={`${cls} text-emergency`} aria-hidden="true" />
+      );
     case 'appointment':
     case 'follow_up':
       return <Calendar className={`${cls} text-brand`} aria-hidden="true" />;
@@ -169,7 +175,7 @@ export function NotificationBell() {
                     }`}
                   >
                     <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-subtle border border-border">
-                      <CategoryIcon category={n.category} />
+                      <CategoryIcon notification={n} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <button

@@ -4,6 +4,7 @@ import {
   PhoneMissed,
   PhoneOutgoing,
   Search,
+  Video,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { CallSessionRecord, ConversationRecord } from '../../types/database';
@@ -183,7 +184,14 @@ export function ConversationSidebar({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-ink">
-                      {isMissed ? (
+                      {item.call_type === 'video' ? (
+                        <Video
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            isMissed ? 'text-emergency' : isOutgoing ? 'text-brand' : 'text-teal'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      ) : isMissed ? (
                         <PhoneMissed className="h-3.5 w-3.5 shrink-0 text-emergency" aria-hidden="true" />
                       ) : isOutgoing ? (
                         <PhoneOutgoing className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" />

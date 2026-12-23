@@ -218,3 +218,79 @@ export function formatRelativeNotificationTime(iso: string, language: 'en' | 'ne
   }
   return new Date(ms).toLocaleDateString();
 }
+
+export function doesNotificationMatchConversation(
+  notification: Pick<
+    UserNotificationRecord,
+    'category' | 'event_type' | 'related_conversation_id' | 'related_appointment_id' | 'related_route'
+  >,
+  conversationId: string,
+  appointmentId?: string | null
+): boolean {
+  if (!conversationId) return false;
+  if (!isConversationNotification(notification as UserNotificationRecord)) return false;
+
+  if (notification.related_conversation_id) {
+    return notification.related_conversation_id === conversationId;
+  }
+
+  const route = notification.related_route?.trim();
+  if (
+    route === `/messages?c=${conversationId}` ||
+    route === `/messages?c=${encodeURIComponent(conversationId)}`
+  ) {
+    return true;
+  }
+
+  if (
+    appointmentId &&
+    notification.related_appointment_id === appointmentId
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export function markConversationNotificationsReadInList(
+  list: UserNotificationRecord[],
+  conversationId: string,
+  readAtIso: string,
+  appointmentId?: string | null
+): { next: UserNotificationRecord[]; markedIds: string[] } {
+  const markedIds: string[] = [];
+  let changed = false;
+  const next = list.map((item) => {
+    if (
+      !item.read_at &&
+      doesNotificationMatchConversation(item, conversationId, appointmentId)
+    ) {
+      changed = true;
+      markedIds.push(item.id);
+      return { ...item, read_at: readAtIso };
+    }
+    return item;
+  });
+  return { next: changed ? next : list, markedIds };
+}
+
+export function getCallNotificationType(
+  notification: Pick<UserNotificationRecord, 'category' | 'event_type' | 'title' | 'call_type'>
+): 'video' | 'audio' | null {
+  if (notification.call_type === 'video') return 'video';
+  if (notification.call_type === 'audio') return 'audio';
+  const evt = (notification.event_type ?? '').toLowerCase();
+  const title = (notification.title ?? '').toLowerCase();
+  if (
+    notification.category !== 'call' &&
+    !evt.startsWith('incoming_') &&
+    !evt.startsWith('call_')
+  ) {
+    return null;
+  }
+  if (evt.includes('video') || title.includes('video call')) {
+    return 'video';
+  }
+  return 'audio';
+}
+

@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   countUnreadNotifications,
+  doesNotificationMatchConversation,
   filterNotificationsByTab,
   formatRelativeNotificationTime,
+  getCallNotificationType,
+  markConversationNotificationsReadInList,
   mergeNotificationsIdempotently,
   resolveNotificationRoute,
   sanitizeNotificationText,
@@ -274,3 +277,168 @@ test('formatRelativeNotificationTime handles English and Nepali output', () => {
   assert.equal(formatRelativeNotificationTime(nowIso, 'ne'), 'भर्खरै');
   assert.equal(formatRelativeNotificationTime('not-a-date', 'en'), '');
 });
+
+test('doesNotificationMatchConversation matches conversation messages/calls without affecting appointments', () => {
+  assert.equal(
+    doesNotificationMatchConversation(
+      makeNotice({ related_conversation_id: 'conv-1' }),
+      'conv-1',
+      'appt-1'
+    ),
+    true
+  );
+  assert.equal(
+    doesNotificationMatchConversation(
+      makeNotice({
+        related_conversation_id: null,
+        related_route: '/messages?c=conv-1',
+      }),
+      'conv-1'
+    ),
+    true
+  );
+  assert.equal(
+    doesNotificationMatchConversation(
+      makeNotice({
+        category: 'call',
+        event_type: 'call_missed_video',
+        related_conversation_id: null,
+        related_route: '/messages',
+        related_appointment_id: 'appt-1',
+      }),
+      'conv-1',
+      'appt-1'
+    ),
+    true
+  );
+  assert.equal(
+    doesNotificationMatchConversation(
+      makeNotice({
+        category: 'appointment',
+        event_type: 'appointment_confirmed',
+        related_conversation_id: null,
+        related_route: '/appointments/appt-1',
+        related_appointment_id: 'appt-1',
+      }),
+      'conv-1',
+      'appt-1'
+    ),
+    false
+  );
+  assert.equal(
+    doesNotificationMatchConversation(
+      makeNotice({ related_conversation_id: 'conv-2', related_route: '/messages?c=conv-2' }),
+      'conv-1'
+    ),
+    false
+  );
+});
+
+test('markConversationNotificationsReadInList marks only matching unread conversation notifications', () => {
+  const list = [
+    makeNotice({ id: 'm1', related_conversation_id: 'conv-1', read_at: null }),
+    makeNotice({
+      id: 'c1',
+      category: 'call',
+      event_type: 'call_missed_video',
+      related_conversation_id: 'conv-1',
+      read_at: null,
+    }),
+    makeNotice({
+      id: 'm2',
+      related_conversation_id: 'conv-2',
+      related_route: '/messages?c=conv-2',
+      read_at: null,
+    }),
+    makeNotice({
+      id: 'm2-stale-route',
+      related_conversation_id: 'conv-2',
+      related_route: '/messages?c=conv-1',
+      read_at: null,
+    }),
+    makeNotice({
+      id: 'a1',
+      category: 'appointment',
+      event_type: 'appointment_confirmed',
+      related_conversation_id: null,
+      related_appointment_id: 'appt-1',
+      related_route: '/appointments/appt-1',
+      read_at: null,
+    }),
+    makeNotice({
+      id: 'm0',
+      related_conversation_id: 'conv-1',
+      read_at: '2026-12-23T07:00:00Z',
+    }),
+  ];
+
+  const readAt = '2026-12-23T08:30:00Z';
+  const result = markConversationNotificationsReadInList(list, 'conv-1', readAt, 'appt-1');
+  assert.deepEqual(result.markedIds, ['m1', 'c1']);
+  assert.equal(result.next.find((n) => n.id === 'm1')?.read_at, readAt);
+  assert.equal(result.next.find((n) => n.id === 'c1')?.read_at, readAt);
+  assert.equal(result.next.find((n) => n.id === 'm2')?.read_at, null);
+  assert.equal(result.next.find((n) => n.id === 'a1')?.read_at, null);
+  assert.equal(result.next.find((n) => n.id === 'm0')?.read_at, '2026-12-23T07:00:00Z');
+
+  const noOp = markConversationNotificationsReadInList(result.next, 'conv-1', readAt, 'appt-1');
+  assert.deepEqual(noOp.markedIds, []);
+  assert.equal(noOp.next, result.next);
+});
+
+test('getCallNotificationType accurately distinguishes video, audio, and non-call notifications', () => {
+  assert.equal(
+    getCallNotificationType(
+      makeNotice({
+        category: 'call',
+        event_type: 'incoming_video_call',
+        title: 'Incoming video call',
+      })
+    ),
+    'video'
+  );
+  assert.equal(
+    getCallNotificationType(
+      makeNotice({
+        category: 'call',
+        event_type: 'call_missed_video',
+        title: 'Missed video call',
+      })
+    ),
+    'video'
+  );
+  assert.equal(
+    getCallNotificationType(
+      makeNotice({
+        category: 'call',
+        event_type: 'call_missed',
+        title: 'Missed call',
+        call_type: 'video',
+      })
+    ),
+    'video'
+  );
+  assert.equal(
+    getCallNotificationType(
+      makeNotice({
+        category: 'call',
+        event_type: 'incoming_audio_call',
+        title: 'Incoming audio call',
+      })
+    ),
+    'audio'
+  );
+  assert.equal(
+    getCallNotificationType(
+      makeNotice({
+        category: 'call',
+        event_type: 'call_ended',
+        title: 'Call ended',
+        call_type: 'audio',
+      })
+    ),
+    'audio'
+  );
+  assert.equal(getCallNotificationType(makeNotice({ category: 'message' })), null);
+});
+

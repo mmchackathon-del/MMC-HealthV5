@@ -596,9 +596,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         if (incoming.status === 'ringing' && !activeSessionRef.current) {
           setIncomingSession(incoming);
           setCallState('ringing');
-          setPeerLabel(
-            incoming.call_type === 'video' ? p7.call.incomingVideo : p7.call.incomingAudio
-          );
+          setPeerLabel('');
           setPeerAvatarUrl(null);
           setPeerRole(null);
           void resolveAndSetPeerIdentity(incoming.initiated_by).then(() => {

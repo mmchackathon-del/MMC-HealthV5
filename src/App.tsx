@@ -9,6 +9,7 @@ import { AuthProvider } from './context/AuthContext';
 import { CallProvider } from './context/CallContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { PatientGeminiKeyProvider } from './context/PatientGeminiKeyContext';
+import { PresenceProvider } from './context/PresenceContext';
 import { CallOverlay } from './components/chat/CallOverlay';
 import { Layout } from './components/layout/Layout';
 import { SwasthyaSetuMark } from './components/brand/SwasthyaSetuLogo';
@@ -242,13 +243,15 @@ export default function App() {
     <AppErrorBoundary>
       <AppProvider>
         <AuthProvider>
-          <PatientGeminiKeyProvider>
-            <CallProvider>
-              <NotificationProvider>
-                <AppShell />
-              </NotificationProvider>
-            </CallProvider>
-          </PatientGeminiKeyProvider>
+          <PresenceProvider>
+            <PatientGeminiKeyProvider>
+              <CallProvider>
+                <NotificationProvider>
+                  <AppShell />
+                </NotificationProvider>
+              </CallProvider>
+            </PatientGeminiKeyProvider>
+          </PresenceProvider>
         </AuthProvider>
       </AppProvider>
     </AppErrorBoundary>

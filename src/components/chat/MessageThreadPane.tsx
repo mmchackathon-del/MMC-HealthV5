@@ -54,6 +54,7 @@ interface MessageThreadPaneProps {
   onOpenVoiceRecorder: () => void;
   onFileSelected: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onInputChange: (val: string) => void;
+  onInputBlur?: () => void;
   onSendText: (e: React.FormEvent) => void;
 }
 
@@ -89,6 +90,7 @@ export function MessageThreadPane({
   onOpenVoiceRecorder,
   onFileSelected,
   onInputChange,
+  onInputBlur,
   onSendText,
 }: MessageThreadPaneProps) {
   const { p7 } = useApp();
@@ -387,6 +389,7 @@ export function MessageThreadPane({
                   rows={1}
                   value={messageInput}
                   onChange={(e) => onInputChange(e.target.value)}
+                  onBlur={onInputBlur}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();

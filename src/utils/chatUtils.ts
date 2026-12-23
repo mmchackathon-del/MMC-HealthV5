@@ -352,6 +352,20 @@ export function computeElapsedCallSeconds(
   return Math.floor((endMs - startMs) / 1000);
 }
 
+const GENERIC_PLACEHOLDER_NAMES = new Set([
+  'user',
+  'patient',
+  'doctor',
+  'member',
+  'swasthyasetu user',
+  'swasthyasetu member',
+]);
+
+export function isGenericDisplayName(name: string | null | undefined): boolean {
+  const cleaned = (name ?? '').trim().toLowerCase();
+  return !cleaned || cleaned.length < 2 || GENERIC_PLACEHOLDER_NAMES.has(cleaned);
+}
+
 /**
  * Resolves a human-readable peer display name without showing generic
  * placeholder strings when a real authorized name is available.
@@ -361,12 +375,57 @@ export function resolvePeerDisplayName(
   role?: 'patient' | 'doctor' | 'admin' | null
 ): string {
   const cleaned = (name ?? '').trim();
-  if (cleaned && cleaned.length >= 2) {
+  if (cleaned && !isGenericDisplayName(cleaned)) {
     return cleaned.slice(0, 120);
   }
   if (role === 'doctor') return 'Doctor';
   if (role === 'patient') return 'Patient';
   return 'SwasthyaSetu Member';
+}
+
+export function extractOnlineUserIdsFromPresenceState(
+  state: Record<string, unknown> | null | undefined
+): string[] {
+  if (!state || typeof state !== 'object') return [];
+  const ids: string[] = [];
+  for (const [key, value] of Object.entries(state)) {
+    const trimmed = key.trim();
+    if (!trimmed) continue;
+    if (Array.isArray(value) && value.length > 0) {
+      ids.push(trimmed);
+    }
+  }
+  return Array.from(new Set(ids)).sort();
+}
+
+export function shouldAutoMarkConversationRead(params: {
+  selectedConvId: string | null | undefined;
+  targetConvId: string | null | undefined;
+  visibilityState?: string | null;
+}): boolean {
+  if (!params.selectedConvId || !params.targetConvId) return false;
+  if (params.selectedConvId !== params.targetConvId) return false;
+  if (params.visibilityState && params.visibilityState !== 'visible') return false;
+  return true;
+}
+
+export function isValidTypingBroadcast(params: {
+  payload: unknown;
+  currentUserId: string;
+  expectedPeerId?: string | null;
+}): { valid: boolean; userId: string; isTyping: boolean } {
+  if (!params.payload || typeof params.payload !== 'object') {
+    return { valid: false, userId: '', isTyping: false };
+  }
+  const obj = params.payload as { userId?: unknown; isTyping?: unknown };
+  const userId = typeof obj.userId === 'string' ? obj.userId.trim() : '';
+  if (!userId || userId === params.currentUserId) {
+    return { valid: false, userId: '', isTyping: false };
+  }
+  if (params.expectedPeerId && userId !== params.expectedPeerId) {
+    return { valid: false, userId: '', isTyping: false };
+  }
+  return { valid: true, userId, isTyping: Boolean(obj.isTyping) };
 }
 
 /**

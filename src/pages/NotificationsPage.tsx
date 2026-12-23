@@ -10,6 +10,7 @@ import {
   Pill,
   RefreshCw,
   ShieldCheck,
+  Video,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
@@ -18,18 +19,23 @@ import type { UserNotificationRecord } from '../types/database';
 import {
   filterNotificationsByTab,
   formatRelativeNotificationTime,
+  getCallNotificationType,
   type NotificationFilterTab,
 } from '../utils/notificationUtils';
 import { AppLink, Button } from '../components/ui/Button';
 import { PageHeader } from '../components/shared/PageHeader';
 
-function CategoryBadgeIcon({ category }: { category: UserNotificationRecord['category'] }) {
+function CategoryBadgeIcon({ notification }: { notification: UserNotificationRecord }) {
   const cls = 'h-5 w-5 shrink-0';
-  switch (category) {
+  switch (notification.category) {
     case 'message':
       return <MessageSquare className={`${cls} text-brand`} aria-hidden="true" />;
     case 'call':
-      return <PhoneCall className={`${cls} text-emergency`} aria-hidden="true" />;
+      return getCallNotificationType(notification) === 'video' ? (
+        <Video className={`${cls} text-brand`} aria-hidden="true" />
+      ) : (
+        <PhoneCall className={`${cls} text-emergency`} aria-hidden="true" />
+      );
     case 'appointment':
     case 'follow_up':
       return <Calendar className={`${cls} text-brand`} aria-hidden="true" />;
@@ -174,7 +180,7 @@ export function NotificationsPage() {
                 }`}
               >
                 <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border bg-surface-subtle">
-                  <CategoryBadgeIcon category={n.category} />
+                  <CategoryBadgeIcon notification={n} />
                 </div>
                 <div className="min-w-0 flex-1">
                   <button

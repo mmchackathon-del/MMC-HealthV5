@@ -1,15 +1,20 @@
-import { Bell, Calendar, MessageSquare, PhoneCall, ShieldCheck, X } from 'lucide-react';
+import { Bell, Calendar, MessageSquare, PhoneCall, ShieldCheck, Video, X } from 'lucide-react';
 import { useNotifications } from '../../context/NotificationContext';
 import { useCall } from '../../context/CallContext';
 import type { UserNotificationRecord } from '../../types/database';
+import { getCallNotificationType } from '../../utils/notificationUtils';
 
-function PopupIcon({ category }: { category: UserNotificationRecord['category'] }) {
+function PopupIcon({ notification }: { notification: UserNotificationRecord }) {
   const cls = 'h-4 w-4 shrink-0 text-brand';
-  switch (category) {
+  switch (notification.category) {
     case 'message':
       return <MessageSquare className={cls} aria-hidden="true" />;
     case 'call':
-      return <PhoneCall className="h-4 w-4 shrink-0 text-emergency" aria-hidden="true" />;
+      return getCallNotificationType(notification) === 'video' ? (
+        <Video className={cls} aria-hidden="true" />
+      ) : (
+        <PhoneCall className="h-4 w-4 shrink-0 text-emergency" aria-hidden="true" />
+      );
     case 'appointment':
     case 'follow_up':
       return <Calendar className={cls} aria-hidden="true" />;
@@ -43,7 +48,7 @@ export function NotificationPopupViewport() {
           className="pointer-events-auto flex items-start gap-3 rounded-xl border border-border bg-surface p-3.5 shadow-lg transition motion-reduce:transition-none"
         >
           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft">
-            <PopupIcon category={item.category} />
+            <PopupIcon notification={item} />
           </div>
           <button
             type="button"

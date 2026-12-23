@@ -5,13 +5,17 @@ import {
   canTransitionCallStatus,
   computeElapsedCallSeconds,
   countUnreadMessages,
+  extractOnlineUserIdsFromPresenceState,
   filterConversations,
   formatCallDuration,
   getIceConnectionQuality,
+  isGenericDisplayName,
   isValidCallSignalPayload,
+  isValidTypingBroadcast,
   mergeMessagesIdempotently,
   normalizeTurnCredentialsResponse,
   resolvePeerDisplayName,
+  shouldAutoMarkConversationRead,
   validateChatAttachment,
   validateChatMessageBody,
   validateVoiceFile,
@@ -200,4 +204,103 @@ test('isValidCallSignalPayload validates SDP, ICE candidate, and hangup signals'
   assert.equal(isValidCallSignalPayload('hangup', {}), true);
   assert.equal(isValidCallSignalPayload('offer', null), false);
 });
+
+test('isGenericDisplayName and resolvePeerDisplayName ignore generic placeholders like User or Doctor', () => {
+  assert.equal(isGenericDisplayName('User'), true);
+  assert.equal(isGenericDisplayName('  patient '), true);
+  assert.equal(isGenericDisplayName('Doctor'), true);
+  assert.equal(isGenericDisplayName('SwasthyaSetu Member'), true);
+  assert.equal(isGenericDisplayName('A'), true);
+  assert.equal(isGenericDisplayName('Dr. Kiran Adhikari'), false);
+  assert.equal(isGenericDisplayName('Sita'), false);
+
+  assert.equal(resolvePeerDisplayName('User', 'doctor'), 'Doctor');
+  assert.equal(resolvePeerDisplayName('User', 'patient'), 'Patient');
+  assert.equal(resolvePeerDisplayName('Patient', null), 'SwasthyaSetu Member');
+  assert.equal(resolvePeerDisplayName('Bikash Magar', 'patient'), 'Bikash Magar');
+});
+
+test('extractOnlineUserIdsFromPresenceState extracts active user IDs cleanly', () => {
+  assert.deepEqual(extractOnlineUserIdsFromPresenceState(null), []);
+  assert.deepEqual(
+    extractOnlineUserIdsFromPresenceState({
+      'user-b': [{ online_at: '2026-12-23T08:00:00Z' }],
+      'user-a': [{ online_at: '2026-12-23T08:00:01Z' }],
+      'user-empty': [],
+      '   ': [{ online_at: '2026-12-23T08:00:02Z' }],
+    }),
+    ['user-a', 'user-b']
+  );
+});
+
+test('shouldAutoMarkConversationRead only triggers when thread is open and tab is visible', () => {
+  assert.equal(
+    shouldAutoMarkConversationRead({
+      selectedConvId: 'conv-1',
+      targetConvId: 'conv-1',
+      visibilityState: 'visible',
+    }),
+    true
+  );
+  assert.equal(
+    shouldAutoMarkConversationRead({
+      selectedConvId: 'conv-1',
+      targetConvId: 'conv-1',
+      visibilityState: 'hidden',
+    }),
+    false
+  );
+  assert.equal(
+    shouldAutoMarkConversationRead({
+      selectedConvId: 'conv-1',
+      targetConvId: 'conv-2',
+      visibilityState: 'visible',
+    }),
+    false
+  );
+  assert.equal(
+    shouldAutoMarkConversationRead({
+      selectedConvId: null,
+      targetConvId: 'conv-1',
+      visibilityState: 'visible',
+    }),
+    false
+  );
+});
+
+test('isValidTypingBroadcast validates peer typing payloads and ignores self or wrong peer', () => {
+  assert.deepEqual(
+    isValidTypingBroadcast({
+      payload: { userId: 'peer-1', isTyping: true },
+      currentUserId: 'me-1',
+      expectedPeerId: 'peer-1',
+    }),
+    { valid: true, userId: 'peer-1', isTyping: true }
+  );
+  assert.deepEqual(
+    isValidTypingBroadcast({
+      payload: { userId: 'me-1', isTyping: true },
+      currentUserId: 'me-1',
+      expectedPeerId: 'peer-1',
+    }),
+    { valid: false, userId: '', isTyping: false }
+  );
+  assert.deepEqual(
+    isValidTypingBroadcast({
+      payload: { userId: 'other-user', isTyping: true },
+      currentUserId: 'me-1',
+      expectedPeerId: 'peer-1',
+    }),
+    { valid: false, userId: '', isTyping: false }
+  );
+  assert.deepEqual(
+    isValidTypingBroadcast({
+      payload: null,
+      currentUserId: 'me-1',
+      expectedPeerId: 'peer-1',
+    }),
+    { valid: false, userId: '', isTyping: false }
+  );
+});
+
 
