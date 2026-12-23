@@ -1,0 +1,214 @@
+@import "tailwindcss";
+
+/* SwasthyaSetu (स्वास्थ्य सेतु) Design Tokens — Permanent Red & White Healthcare System */
+:root {
+  --cc-canvas: #faf8f7;
+  --cc-surface: #ffffff;
+  --cc-surface-subtle: #f4efef;
+  --cc-surface-elevated: #fcf9f9;
+  --cc-border: #e7dddd;
+  --cc-border-strong: #c9b7b7;
+
+  --cc-ink: #18181b;
+  --cc-ink-secondary: #474247;
+  --cc-ink-muted: #595358;
+
+  --cc-brand: #b91c1c;
+  --cc-brand-hover: #991b1b;
+  --cc-brand-strong: #7f1d1d;
+  --cc-brand-soft: #fee2e2;
+  --cc-on-brand: #ffffff;
+
+  --cc-teal: #1e3a5f;
+  --cc-teal-hover: #162d4a;
+  --cc-teal-soft: #e8eff7;
+  --cc-on-teal: #ffffff;
+
+  --cc-accent: #d97706;
+  --cc-accent-soft: #fef3c7;
+  --cc-accent-text: #92400e;
+  --cc-on-accent: #1e1202;
+
+  --cc-success: #166534;
+  --cc-success-soft: #dcfce7;
+  --cc-warning: #854d0e;
+  --cc-warning-soft: #fef3c7;
+
+  --cc-emergency: #b4232c;
+  --cc-emergency-hover: #921b22;
+  --cc-emergency-soft: #fde8ea;
+  --cc-on-emergency: #ffffff;
+
+  --cc-focus: #b91c1c;
+  --cc-shadow-sm: 0 2px 6px -1px rgba(24, 24, 27, 0.05), 0 1px 2px -1px rgba(127, 29, 29, 0.04);
+  --cc-shadow-md: 0 12px 30px -10px rgba(24, 24, 27, 0.12), 0 4px 10px -4px rgba(127, 29, 29, 0.06);
+}
+
+@theme inline {
+  --font-display: "Outfit", "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-sans: "Public Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: var(--cc-canvas);
+  --color-surface: var(--cc-surface);
+  --color-surface-subtle: var(--cc-surface-subtle);
+  --color-surface-elevated: var(--cc-surface-elevated);
+  --color-border: var(--cc-border);
+  --color-border-strong: var(--cc-border-strong);
+
+  --color-ink: var(--cc-ink);
+  --color-ink-secondary: var(--cc-ink-secondary);
+  --color-ink-muted: var(--cc-ink-muted);
+
+  --color-brand: var(--cc-brand);
+  --color-brand-hover: var(--cc-brand-hover);
+  --color-brand-strong: var(--cc-brand-strong);
+  --color-brand-soft: var(--cc-brand-soft);
+  --color-on-brand: var(--cc-on-brand);
+
+  --color-teal: var(--cc-teal);
+  --color-teal-hover: var(--cc-teal-hover);
+  --color-teal-soft: var(--cc-teal-soft);
+  --color-on-teal: var(--cc-on-teal);
+
+  --color-accent: var(--cc-accent);
+  --color-accent-soft: var(--cc-accent-soft);
+  --color-accent-text: var(--cc-accent-text);
+  --color-on-accent: var(--cc-on-accent);
+
+  --color-emergency: var(--cc-emergency);
+  --color-emergency-hover: var(--cc-emergency-hover);
+  --color-emergency-soft: var(--cc-emergency-soft);
+  --color-on-emergency: var(--cc-on-emergency);
+
+  --color-success: var(--cc-success);
+  --color-success-soft: var(--cc-success-soft);
+  --color-warning: var(--cc-warning);
+  --color-warning-soft: var(--cc-warning-soft);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--cc-canvas);
+    color: var(--cc-ink);
+    scroll-behavior: smooth;
+    overflow-x: clip;
+  }
+
+  /* Easy Mode — Low Digital Literacy scaling */
+  html.easy-mode {
+    font-size: 118.75%;
+  }
+
+  html.easy-mode button,
+  html.easy-mode a[role='button'],
+  html.easy-mode input,
+  html.easy-mode select,
+  html.easy-mode textarea {
+    min-height: 52px;
+  }
+
+  body {
+    min-height: 100svh;
+    overflow-x: clip;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--cc-focus);
+    outline-offset: 2px;
+  }
+
+  .safe-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-transition {
+  transition-property: color, background-color, border-color, opacity, transform;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cc-mark-box {
+  width: var(--cc-mark-size, 40px);
+  height: var(--cc-mark-size, 40px);
+}
+
+@media (min-width: 640px) {
+  .cc-mark-box {
+    width: var(--cc-mark-size-sm, var(--cc-mark-size, 40px));
+    height: var(--cc-mark-size-sm, var(--cc-mark-size, 40px));
+  }
+}
+
+@keyframes swasthya-heartbeat {
+  0%,
+  6% {
+    transform: scale3d(1, 1, 1) translate3d(0, 0, 0) rotate(0deg);
+    animation-timing-function: cubic-bezier(0.18, 0.92, 0.28, 1);
+  }
+  15% {
+    transform: scale3d(1.18, 1.185, 1) translate3d(0, -0.5px, 0) rotate(-1.3deg);
+    animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95);
+  }
+  25% {
+    transform: scale3d(1.015, 1.015, 1) translate3d(0, 0, 0) rotate(0.3deg);
+    animation-timing-function: cubic-bezier(0.18, 0.9, 0.3, 1);
+  }
+  35% {
+    transform: scale3d(1.12, 1.125, 1) translate3d(0, -0.35px, 0) rotate(0.9deg);
+    animation-timing-function: cubic-bezier(0.24, 0.68, 0.34, 1);
+  }
+  53% {
+    transform: scale3d(1, 1, 1) translate3d(0, 0, 0) rotate(0deg);
+    animation-timing-function: linear;
+  }
+  100% {
+    transform: scale3d(1, 1, 1) translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+.cc-heartbeat {
+  transform-origin: center center;
+  will-change: transform;
+  backface-visibility: hidden;
+  animation: swasthya-heartbeat 1.22s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .cc-heartbeat {
+    animation: none !important;
+    transform: none !important;
+    will-change: auto;
+  }
+}
