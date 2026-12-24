@@ -52,6 +52,7 @@ test('Phase 2 routes resolve accurately', () => {
     '/admin/dashboard',
     '/apply-doctor',
     '/profile',
+    '/profile/edit',
     '/settings',
     '/onboarding',
     '/easy-mode',

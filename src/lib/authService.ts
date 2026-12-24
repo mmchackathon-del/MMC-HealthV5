@@ -406,10 +406,16 @@ export async function updateOwnProfile(
     }
   }
 
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const authUserId = sessionData.session?.user?.id;
+  if (sessionError || !authUserId || authUserId !== userId) {
+    return { ok: false, code: 'unauthorized', error: 'You can only update your own profile.' };
+  }
+
   const { data, error } = await supabase
     .from('profiles')
     .update(sanitized)
-    .eq('id', userId)
+    .eq('id', authUserId)
     .select('*')
     .single();
 
@@ -474,10 +480,16 @@ export async function updateOwnDoctorProfile(
     availability_status: updates.availability_status,
   };
 
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const authUserId = sessionData.session?.user?.id;
+  if (sessionError || !authUserId || authUserId !== userId) {
+    return { ok: false, code: 'unauthorized', error: 'You can only update your own doctor profile.' };
+  }
+
   const { data, error } = await supabase
     .from('doctor_profiles')
     .update(sanitized)
-    .eq('user_id', userId)
+    .eq('user_id', authUserId)
     .select('*')
     .single();
 

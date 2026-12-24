@@ -213,7 +213,7 @@ export function SettingsPage() {
         </section>
 
         <section className="flex flex-wrap items-center gap-3 pt-2">
-          <AppLink to="/profile" variant="outline" size="md">
+          <AppLink to="/profile/edit" variant="outline" size="md">
             {p2.accountMenu.editProfile}
           </AppLink>
           <AppLink to="/help" variant="outline" size="md">

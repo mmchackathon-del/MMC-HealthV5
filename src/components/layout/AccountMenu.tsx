@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   LogOut,
   Mail,
+  Pencil,
   Settings,
   ShieldCheck,
   Stethoscope,
@@ -115,12 +116,12 @@ export function AccountMenu() {
               <span>{p2.accountMenu.viewProfile}</span>
             </AppLink>
             <AppLink
-              to="/profile"
+              to="/profile/edit"
               role="menuitem"
               onClick={() => setOpen(false)}
               className="flex min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-ink-secondary hover:bg-surface-subtle hover:text-ink"
             >
-              <User className="h-4 w-4 opacity-70" aria-hidden="true" />
+              <Pencil className="h-4 w-4" aria-hidden="true" />
               <span>{p2.accountMenu.editProfile}</span>
             </AppLink>
             <AppLink

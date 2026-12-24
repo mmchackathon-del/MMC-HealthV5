@@ -88,6 +88,13 @@ export interface Phase2Copy {
     greetingPrefix: string;
     profileCompletion: string;
     completeProfileCta: string;
+    viewProfileCta: string;
+    profileCompleteLabel: string;
+    profileCompleteSubtitle: string;
+    profileCompletedOn: string;
+    profileIncompleteHint: string;
+    profileMissingFieldsLabel: string;
+    profileCompleteToast: string;
     emptyDataNotice: string;
     quickServices: string;
     appointmentsTitle: string;
@@ -173,6 +180,23 @@ export interface Phase2Copy {
     saveDoctorProfile: string;
     unsignedNotice: string;
     viewSettings: string;
+    viewTitle: string;
+    viewSubtitle: string;
+    editTitle: string;
+    editSubtitle: string;
+    editAction: string;
+    viewAction: string;
+    cancelAction: string;
+    saveChanges: string;
+    locationHeading: string;
+    emergencyHeading: string;
+    completionStatusHeading: string;
+    notProvided: string;
+    accountRoleLabel: string;
+    verificationStatusLabel: string;
+    avatarViewNote: string;
+    editUnsavedNote: string;
+    doctorDetailsViewNote: string;
   };
   settings: {
     title: string;
@@ -336,6 +360,13 @@ export const PHASE2_EN: Phase2Copy = {
     greetingPrefix: 'Welcome,',
     profileCompletion: 'Profile completion',
     completeProfileCta: 'Complete profile',
+    viewProfileCta: 'View Profile',
+    profileCompleteLabel: 'Profile Complete',
+    profileCompleteSubtitle: 'Your profile is fully set up.',
+    profileCompletedOn: 'Completed on',
+    profileIncompleteHint: 'Add the remaining details to finish setting up your profile.',
+    profileMissingFieldsLabel: 'Remaining:',
+    profileCompleteToast: 'Congratulations! Your profile is now 100% complete.',
     emptyDataNotice: 'No appointments, medicines, or medical records are fabricated. Real items will appear here in later phases when connected to your account.',
     quickServices: 'Quick-Access Services',
     appointmentsTitle: 'Appointment Summary',
@@ -421,6 +452,23 @@ export const PHASE2_EN: Phase2Copy = {
     saveDoctorProfile: 'Save Doctor Profile',
     unsignedNotice: 'Sign in with a configured Supabase account to view and update personal profile records.',
     viewSettings: 'Open Settings',
+    viewTitle: 'Your Profile',
+    viewSubtitle: 'Review your personal details, Nepal location context, and emergency contact information.',
+    editTitle: 'Edit Profile',
+    editSubtitle: 'Update your personal details, Nepal location context, emergency contact, and profile photo.',
+    editAction: 'Edit Profile',
+    viewAction: 'View Profile',
+    cancelAction: 'Cancel',
+    saveChanges: 'Save Changes',
+    locationHeading: 'Location & Address',
+    emergencyHeading: 'Emergency Contact',
+    completionStatusHeading: 'Profile Status',
+    notProvided: 'Not provided',
+    accountRoleLabel: 'Account role',
+    verificationStatusLabel: 'Verification status',
+    avatarViewNote: 'Stored securely in your private user folder.',
+    editUnsavedNote: 'Changes are saved only when you select Save Changes.',
+    doctorDetailsViewNote: 'Only verified credentials appear publicly in the doctor directory. Private contact details remain protected.',
   },
   settings: {
     title: 'Settings',
@@ -598,6 +646,13 @@ export const PHASE2_NE: Phase2Copy = {
     greetingPrefix: 'स्वागत छ,',
     profileCompletion: 'प्रोफाइल पूर्णता',
     completeProfileCta: 'प्रोफाइल पूरा गर्नुहोस्',
+    viewProfileCta: 'प्रोफाइल हेर्नुहोस्',
+    profileCompleteLabel: 'प्रोफाइल पूरा भयो',
+    profileCompleteSubtitle: 'तपाईंको प्रोफाइल पूर्ण रूपमा सेटअप गरिएको छ।',
+    profileCompletedOn: 'पूरा भएको मिति',
+    profileIncompleteHint: 'आफ्नो प्रोफाइल सेटअप पूरा गर्न बाँकी विवरणहरू थप्नुहोस्।',
+    profileMissingFieldsLabel: 'बाँकी:',
+    profileCompleteToast: 'बधाई छ! तपाईंको प्रोफाइल अब १००% पूरा भएको छ।',
     emptyDataNotice: 'यहाँ कुनै काल्पनिक अपोइन्टमेन्ट, औषधि वा रिपोर्ट राखिएको छैन। आगामी चरणमा तपाईंको वास्तविक डाटा देखिनेछ।',
     quickServices: 'द्रुत सेवा पहुँच',
     appointmentsTitle: 'अपोइन्टमेन्ट सारांश',
@@ -683,6 +738,23 @@ export const PHASE2_NE: Phase2Copy = {
     saveDoctorProfile: 'डाक्टर प्रोफाइल सुरक्षित गर्नुहोस्',
     unsignedNotice: 'व्यक्तिगत प्रोफाइल हेर्न र सच्याउन Supabase खाताबाट साइन इन गर्नुहोस्।',
     viewSettings: 'सेटिङ खोल्नुहोस्',
+    viewTitle: 'तपाईंको प्रोफाइल',
+    viewSubtitle: 'आफ्नो व्यक्तिगत विवरण, नेपालको ठेगाना र आकस्मिक सम्पर्क जानकारी हेर्नुहोस्।',
+    editTitle: 'प्रोफाइल सच्याउनुहोस्',
+    editSubtitle: 'आफ्नो व्यक्तिगत विवरण, नेपालको ठेगाना, आकस्मिक सम्पर्क र प्रोफाइल फोटो अद्यावधिक गर्नुहोस्।',
+    editAction: 'प्रोफाइल सच्याउनुहोस्',
+    viewAction: 'प्रोफाइल हेर्नुहोस्',
+    cancelAction: 'रद्द गर्नुहोस्',
+    saveChanges: 'परिवर्तन सुरक्षित गर्नुहोस्',
+    locationHeading: 'ठेगाना र स्थान',
+    emergencyHeading: 'आकस्मिक सम्पर्क',
+    completionStatusHeading: 'प्रोफाइल स्थिति',
+    notProvided: 'उपलब्ध छैन',
+    accountRoleLabel: 'खाताको भूमिका',
+    verificationStatusLabel: 'प्रमाणीकरण स्थिति',
+    avatarViewNote: 'तपाईंको सुरक्षित निजी फोल्डरमा राखिएको छ।',
+    editUnsavedNote: 'परिवर्तन सुरक्षित गर्नुहोस् थिचेपछि मात्र विवरण अपडेट हुन्छ।',
+    doctorDetailsViewNote: 'डाक्टर निर्देशिकामा प्रमाणित विवरण मात्र सार्वजनिक हुन्छन्। निजी सम्पर्क विवरण सुरक्षित रहन्छ।',
   },
   settings: {
     title: 'सेटिङ',

@@ -186,7 +186,8 @@ const GUIDE_TOPICS: readonly GuideTopic[] = [
       'सेटिङ पृष्ठबाट नेपाली/अङ्ग्रेजी भाषा, सूचना प्राथमिकता, पढेर सुनाउने सुविधा र सजिलो मोड परिवर्तन गर्न सकिन्छ।',
     links: [
       { route: '/settings', labelEn: 'Open Settings', labelNe: 'सेटिङ खोल्नुहोस्' },
-      { route: '/profile', labelEn: 'Edit Profile', labelNe: 'प्रोफाइल' },
+      { route: '/profile', labelEn: 'View Profile', labelNe: 'प्रोफाइल हेर्नुहोस्' },
+      { route: '/profile/edit', labelEn: 'Edit Profile', labelNe: 'प्रोफाइल सच्याउनुहोस्' },
     ],
   },
   {

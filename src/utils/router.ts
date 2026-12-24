@@ -29,6 +29,7 @@ export type RoutePath =
   | '/admin/dashboard'
   | '/apply-doctor'
   | '/profile'
+  | '/profile/edit'
   | '/settings'
   | '/onboarding'
   | '/easy-mode'
@@ -67,6 +68,7 @@ export const KNOWN_ROUTES: readonly RoutePath[] = [
   '/admin/dashboard',
   '/apply-doctor',
   '/profile',
+  '/profile/edit',
   '/settings',
   '/onboarding',
   '/easy-mode',

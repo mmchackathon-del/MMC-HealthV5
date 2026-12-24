@@ -230,7 +230,7 @@ export function SosModal({ open, onClose }: SosModalProps) {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => navigateAndClose('/profile')}
+                  onClick={() => navigateAndClose('/profile/edit')}
                 >
                   <span>{isNe ? 'प्रोफाइल खोल्नुहोस्' : 'Update Profile'}</span>
                 </Button>

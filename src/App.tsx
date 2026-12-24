@@ -12,6 +12,7 @@ import { PatientGeminiKeyProvider } from './context/PatientGeminiKeyContext';
 import { PresenceProvider } from './context/PresenceContext';
 import { CallOverlay } from './components/chat/CallOverlay';
 import { Layout } from './components/layout/Layout';
+import { ProfileCompletionMonitor } from './components/profile/ProfileCompletionCard';
 import { SwasthyaSetuMark } from './components/brand/SwasthyaSetuLogo';
 import { AppErrorBoundary } from './components/shared/AppErrorBoundary';
 import {
@@ -33,6 +34,7 @@ import {
 } from './pages/AuthPages';
 import { AuthCallbackPage } from './pages/AuthCallbackPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { ProfileEditPage } from './pages/ProfileEditPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { EasyModePage } from './pages/EasyModePage';
@@ -169,6 +171,8 @@ function RouteRenderer() {
       return <ApplyDoctorPage />;
     case '/profile':
       return <ProfilePage />;
+    case '/profile/edit':
+      return <ProfileEditPage />;
     case '/settings':
       return <SettingsPage />;
     case '/onboarding':
@@ -233,6 +237,7 @@ function AppShell() {
           </Suspense>
         </AppErrorBoundary>
       </Layout>
+      <ProfileCompletionMonitor />
       <CallOverlay />
     </AppErrorBoundary>
   );

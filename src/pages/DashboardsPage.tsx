@@ -28,6 +28,7 @@ import { calculateProfileCompletion, hasVerifiedDoctorPrivileges } from '../util
 import { AppLink, Emergency102Button } from '../components/ui/Button';
 import { SwasthyaSetuLogo, SwasthyaSetuMark } from '../components/brand/SwasthyaSetuLogo';
 import { ProtectedRoute } from '../components/shared/ProtectedRoute';
+import { ProfileCompletionCard } from '../components/profile/ProfileCompletionCard';
 import { AdminHospitalsPanel } from '../components/admin/AdminHospitalsPanel';
 import { AdminDoctorsPanel } from '../components/admin/AdminDoctorsPanel';
 import { AdminPatientsPanel } from '../components/admin/AdminPatientsPanel';
@@ -76,8 +77,12 @@ export function PatientDashboardPage() {
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <Emergency102Button to="/emergency" onCrimson size="sm" ariaLabel="Emergency 102" />
-                <AppLink to="/profile" variant="surface" size="sm">
-                  {p2.dashboards.completeProfileCta}
+                <AppLink
+                  to={completion < 100 ? '/profile/edit' : '/profile'}
+                  variant="surface"
+                  size="sm"
+                >
+                  {completion < 100 ? p2.dashboards.completeProfileCta : p2.dashboards.viewProfileCta}
                 </AppLink>
               </div>
             </div>
@@ -85,20 +90,9 @@ export function PatientDashboardPage() {
         </section>
 
         <div className="mx-auto max-w-6xl px-4 pt-8 sm:px-6 lg:px-8">
-          {/* Profile Completion Bar + Nearby Hospitals highlight */}
+          {/* Profile Completion Status + Nearby Hospitals highlight */}
           <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-            <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--cc-shadow-sm)] lg:col-span-7">
-              <div className="flex items-center justify-between text-sm">
-                <span className="font-semibold text-ink">{p2.dashboards.profileCompletion}</span>
-                <span className="font-mono text-sm font-semibold text-brand tabular-nums">{completion}%</span>
-              </div>
-              <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-surface-subtle">
-                <div
-                  className="h-full rounded-full bg-brand cc-transition"
-                  style={{ width: `${completion}%` }}
-                />
-              </div>
-            </div>
+            <ProfileCompletionCard />
 
             <div className="flex flex-col justify-between rounded-2xl border border-brand/25 bg-brand-soft/65 p-5 shadow-[var(--cc-shadow-sm)] sm:flex-row sm:items-center lg:col-span-5">
               <div>
@@ -261,7 +255,6 @@ export function DoctorDashboardPage() {
   const [activeTab, setActiveTab] = useState<'overview' | 'requests' | 'clinical' | 'availability' | 'credentials'>('overview');
   const doctor = account?.doctorProfile ?? null;
   const isVerified = hasVerifiedDoctorPrivileges(roles, doctor?.verification_status);
-  const completion = calculateProfileCompletion(account?.profile ?? null);
 
   const statusLabel =
     doctor?.verification_status === 'verified'
@@ -298,7 +291,7 @@ export function DoctorDashboardPage() {
                 <AppLink to="/appointments" variant="surface" size="sm">
                   {p4.directory.myAppointmentsCta}
                 </AppLink>
-                <AppLink to="/profile" variant="glass" size="sm">
+                <AppLink to="/profile/edit" variant="glass" size="sm">
                   {p2.accountMenu.editProfile}
                 </AppLink>
               </div>
@@ -367,10 +360,7 @@ export function DoctorDashboardPage() {
                     {doctor?.availability_status ?? 'unavailable'}
                   </p>
                 </div>
-                <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--cc-shadow-sm)]">
-                  <p className="text-xs font-medium text-ink-muted">{p2.dashboards.profileCompletion}</p>
-                  <p className="mt-2 text-lg font-semibold text-brand tabular-nums">{completion}%</p>
-                </div>
+                <ProfileCompletionCard compact />
               </div>
 
               <section className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
